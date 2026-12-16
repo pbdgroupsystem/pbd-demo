@@ -160,3 +160,13 @@ dialog::backdrop{background:#182a2780}
 
 @media(min-width:700px){main{padding:20px}.entry{grid-template-columns:96px minmax(0,1fr) auto}.entry img{width:96px;height:96px}#list section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}#list h2{grid-column:1/-1}}
 @media(max-width:380px){.entry{grid-template-columns:64px minmax(0,1fr)}.entry img{width:64px;height:64px}.entry .tag{grid-column:2;justify-self:start}}
+
+#reviewbar{margin:0 0 12px;padding:12px 16px;background:var(--note);border-radius:14px;font-size:14px;border:1px solid #f1dfa6}
+#reviewbar[hidden]{display:none}
+#reviewbar b{display:block;font-size:15px;margin-bottom:2px}
+#reviewbar div{color:#5c4a12}
+#reviewbar .rb-err{color:#7a1414;font-weight:600;margin-top:6px;display:flex;gap:8px;align-items:flex-start;justify-content:space-between}
+#reviewbar .rb-err button{flex:none;border:1px solid var(--softline);background:#fff;border-radius:999px;padding:4px 12px;font-size:13px;color:#7a1414}
+.ck.sending{opacity:.65}
+#refresh.spin{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
