@@ -1,4 +1,4 @@
-const scope=new URL(self.registration.scope),prefix='pbd-shell:'+scope.pathname+':',cacheName=prefix+'5';
+const scope=new URL(self.registration.scope),prefix='pbd-shell:'+scope.pathname+':',cacheName=prefix+'6';
 const files=['./index.html','./admin.html','./config.js','./app.js','./review.js','./style.css','./manifest.webmanifest','./admin.webmanifest','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(cacheName).then(cache=>cache.addAll(files)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith(prefix)&&k!==cacheName).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
