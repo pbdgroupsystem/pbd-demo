@@ -12,6 +12,29 @@ async function api(op,data={}){
  const r=await response.json();if(!r.ok)throw Error(r.error);return r.data
 }
 
+/* แคช: รายการล่าสุดเก็บในเครื่อง (เปิดแล้วเห็นทันที แล้วอัปเดตเบื้องหลัง)
+   รูปเก็บในหน่วยความจำและ IndexedDB แยกฐานข้อมูล (รูปของรหัสรายการเดิมไม่เปลี่ยน จึงไม่ต้องโหลดซ้ำ) */
+let allRows=null,listSeq=0,listApplied=0;
+const listKey=()=>storageKey+':list:'+owner;
+function saveList(data){try{localStorage.setItem(listKey(),JSON.stringify(data))}catch{}}
+function cachedList(){try{return JSON.parse(localStorage.getItem(listKey())||'null')}catch{return null}}
+const photoData=new Map(),photoWait=new Map(),PHOTO_MAX=150;let photoDb;
+function photoStore(){
+ if(!photoDb)photoDb=new Promise((ok,no)=>{const req=indexedDB.open(storageKey+':photos',1);req.onupgradeneeded=()=>req.result.createObjectStore('p',{keyPath:'k'}).createIndex('at','at');req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});
+ return photoDb
+}
+async function photoGet(k){const db=await photoStore();return new Promise(ok=>{const req=db.transaction('p').objectStore('p').get(k);req.onsuccess=()=>ok(req.result&&req.result.v);req.onerror=()=>ok(undefined)})}
+async function photoPut(k,v){
+ const db=await photoStore(),tx=db.transaction('p','readwrite'),st=tx.objectStore('p');st.put({k,v,at:Date.now()});
+ const n=st.count();n.onsuccess=()=>{let extra=n.result-PHOTO_MAX;if(extra<=0)return;st.index('at').openCursor().onsuccess=e=>{const c=e.target.result;if(c&&extra-->0){c.delete();c.continue()}}}
+}
+function loadPhoto(id){
+ const k=owner+':'+id;if(photoData.has(k))return Promise.resolve(photoData.get(k));
+ if(!photoWait.has(k))photoWait.set(k,(async()=>{let v=await photoGet(k).catch(()=>undefined);if(!v){v=await api('photo',{id});photoPut(k,v).catch(()=>{})}photoData.set(k,v);return v})().finally(()=>photoWait.delete(k)));
+ return photoWait.get(k)
+}
+function showPhoto(img,id){const v=photoData.get(owner+':'+id);if(v)img.src='data:image/jpeg;base64,'+v;else{img.dataset.id=id;observer.observe(img)}}
+
 /* ผลตรวจ: คอลัมน์ในแถวที่ Apps Script ส่งมา */
 const checks=[{name:'หัวหน้าทีม',col:11,note:12,by:10},{name:'บัญชี',col:14,note:15,by:13},{name:'AI',col:16,note:17}];
 const verdictClass=v=>v==='ผ่าน'?'c-pass':v==='ไม่ผ่าน'?'c-fail':'';
@@ -35,13 +58,24 @@ async function page(m){
  f.hidden=m!=='new';const list=$('#list');list.replaceChildren();msg('');window.scrollTo(0,0);
  if(m==='new')return;
  if(m==='news'){msg('กำลังโหลดประกาศ…','loading');try{const news=await api('news');if(gen!==generation)return;msg(news.length?'':'ยังไม่มีประกาศ');for(const [title,body] of news){const a=document.createElement('article');a.className='news';a.innerHTML='<h2>'+esc(title)+'</h2><p>'+esc(body)+'</p>';list.append(a)}}catch(e){if(gen===generation)showError(e)}return}
- msg('กำลังโหลดรายการ…','loading');
- try{let data=await api('list');if(gen!==generation)return;
-  const today=bkkDay(new Date());if(m==='today')data=data.filter(r=>r[0]===today);
-  rows=data;msg('');renderList()
- }catch(e){if(gen===generation)showError(e)}
+ if(!allRows){const saved=cachedList();if(saved)allRows=overlay(saved)}
+ if(allRows)showRows();else msg('กำลังโหลดรายการ…','loading');
+ await refreshList()
 }
-const observer=new IntersectionObserver(entries=>entries.forEach(async entry=>{if(!entry.isIntersecting)return;const img=entry.target;observer.unobserve(img);try{img.src='data:image/jpeg;base64,'+await api('photo',{id:img.dataset.id})}catch{img.alt='โหลดภาพไม่สำเร็จ'}}),{rootMargin:'200px'});
+function showRows(){if(!allRows||!['today','all'].includes(mode))return;if(document.querySelector('.qr .confirm')){clearTimeout(showRows.t);showRows.t=setTimeout(showRows,3500);return}const today=bkkDay(new Date());rows=mode==='today'?allRows.filter(r=>r[0]===today):allRows;msg('');renderList()}
+/* ดึงรายการใหม่จากชีตเบื้องหลัง แสดงใหม่เฉพาะเมื่อข้อมูลเปลี่ยน */
+async function refreshList(){
+ const seq=++listSeq,btn=$('#refresh');btn.classList.add('spin');
+ try{const data=await api('list');if(seq<listApplied)return;listApplied=seq;
+  saveList(data);pruneReviews(data);const before=JSON.stringify(allRows);allRows=overlay(data);
+  if(JSON.stringify(allRows)!==before)showRows()
+ }catch(e){if(!allRows){if(['today','all'].includes(mode))showError(e)}else toast('อัปเดตรายการไม่สำเร็จ กำลังแสดงข้อมูลล่าสุดที่มี')}
+ finally{if(seq===listSeq)btn.classList.remove('spin')}
+}
+const observer=new IntersectionObserver(entries=>entries.forEach(async entry=>{if(!entry.isIntersecting)return;const img=entry.target;observer.unobserve(img);try{img.src='data:image/jpeg;base64,'+await loadPhoto(img.dataset.id)}catch{img.alt='โหลดภาพไม่สำเร็จ'}}),{rootMargin:'200px'});
+const checksHtml=r=>checks.map(c=>{const wait=sending(r,c.col);return '<span class="ck '+verdictClass(r[c.col])+(wait?' sending':'')+'">'+icon(r[c.col])+' '+c.name+(wait?' · กำลังส่ง':'')+'</span>'}).join('');
+/* อัปเดตเฉพาะแถบผลตรวจของการ์ดเดียว ไม่วาดรายการใหม่ ปุ่มที่ผู้ตรวจกำลังแตะยืนยันจะไม่หาย */
+function updateCard(id){const r=allRows&&allRows.find(x=>x[2]===id),card=[...document.querySelectorAll('.record')].find(x=>x.dataset.id===id);if(r&&card)card.querySelector('.checks').innerHTML=checksHtml(r)}
 function renderChips(){
  const box=$('#chips'),count={all:rows.length,mine:0,wait:0,pass:0,fail:0};
  for(const r of rows){count[overall(r)]++;if(myTurn(r))count.mine++}
@@ -61,12 +95,12 @@ function renderList(){
  const groups=new Map(),seesStaff=user&&user[2]!=='sales';
  for(const r of shown){
   let g=groups.get(r[0]);if(!g){g=document.createElement('section');g.innerHTML='<h2><span>'+esc(dayLabel(r[0]))+'</span><small></small></h2>';list.append(g);groups.set(r[0],g)}
-  const s=overall(r),card=document.createElement('article');card.className='record s-'+s;
+  const s=overall(r),card=document.createElement('article');card.className='record s-'+s;card.dataset.id=r[2];
   card.innerHTML='<button type="button" class="entry"><img alt="ภาพสาธิต"><span class="info"><strong>'+esc(r[5])+'</strong><span class="prod">'+esc(r[7])+'</span><span class="meta">'+esc(String(r[1]||'').slice(0,5))+' · '+esc(r[6])+(seesStaff?'<br>โดย '+esc(r[4])+' ('+esc(r[3])+')':'')+'</span></span><span class="tag t-'+s+'">'+overallText[s]+'</span></button>'
-   +'<div class="checks">'+checks.map(c=>'<span class="ck '+verdictClass(r[c.col])+'">'+icon(r[c.col])+' '+c.name+'</span>').join('')+'</div>'
+   +'<div class="checks">'+checksHtml(r)+'</div>'
    +'<div class="acts"><a href="tel:'+encodeURIComponent(r[6])+'">☎ โทร</a><a target="_blank" rel="noopener" href="'+mapUrl(r[9])+'">📍 แผนที่</a></div>';
-  const img=card.querySelector('img');img.dataset.id=r[2];observer.observe(img);card.querySelector('.entry').onclick=()=>detail(r,img);
-  const c=myTurn(r);if(c&&admin){const box=document.createElement('div');box.className='qr-card';box.innerHTML='<p class="qr-who">ตรวจในฐานะ'+roleName(c)+' · แตะ 2 ครั้งเพื่อยืนยัน</p>';const m=document.createElement('p');m.className='qr-msg';box.append(quickButtons((res,btns)=>sendReview(r,res,'',btns,m),{confirm:true}),m);card.append(box)}
+  const img=card.querySelector('img');showPhoto(img,r[2]);card.querySelector('.entry').onclick=()=>detail(r,img);
+  const c=myTurn(r);if(c&&admin){const box=document.createElement('div');box.className='qr-card';box.innerHTML='<p class="qr-who">ตรวจในฐานะ'+roleName(c)+' · แตะ 2 ครั้งเพื่อยืนยัน</p>';box.append(quickButtons(res=>sendReview(r,res,'',c),{confirm:true}));card.append(box)}
   g.append(card)
  }
  for(const g of groups.values())g.querySelector('small').textContent=g.querySelectorAll('.record').length+' รายการ'
@@ -76,9 +110,9 @@ function detail(r,img){
  box.innerHTML='<img class="hero" alt="ภาพสาธิต"><div class="d-title"><h2>'+esc(r[5])+'</h2><span class="tag t-'+s+'">'+overallText[s]+'</span></div>'
   +'<dl class="facts"><div><dt>สินค้า</dt><dd>'+esc(r[7])+'</dd></div><div><dt>เบอร์โทร</dt><dd><a href="tel:'+encodeURIComponent(r[6])+'">'+esc(r[6])+'</a></dd></div><div><dt>พนักงาน</dt><dd>'+esc(r[4])+' · '+esc(r[3])+'</dd></div><div><dt>วันเวลา</dt><dd>'+esc(dayLabel(r[0]))+' '+esc(String(r[1]||'').slice(0,5))+'</dd></div><div><dt>พิกัด</dt><dd><a target="_blank" rel="noopener" href="'+mapUrl(r[9])+'">เปิดแผนที่</a> <span class="hint">'+esc(r[9])+'</span></dd></div></dl>'
   +'<h3>ผลการตรวจ</h3>'+checks.map(c=>'<div class="verdict '+verdictClass(r[c.col])+'"><div class="vh2"><span>'+c.name+'</span><span>'+icon(r[c.col])+' '+esc(r[c.col]||'รอตรวจ')+'</span></div>'+(r[c.note]?'<p>'+esc(r[c.note])+'</p>':'')+(c.by&&r[c.by]?'<small>'+esc(r[c.by])+'</small>':'')+'</div>').join('');
- const photo=box.querySelector('img');if(img&&img.getAttribute('src'))photo.src=img.src;else api('photo',{id:r[2]}).then(v=>photo.src='data:image/jpeg;base64,'+v).catch(()=>photo.alt='โหลดภาพไม่สำเร็จ');
+ const photo=box.querySelector('img');if(img&&img.getAttribute('src'))photo.src=img.src;else loadPhoto(r[2]).then(v=>photo.src='data:image/jpeg;base64,'+v).catch(()=>photo.alt='โหลดภาพไม่สำเร็จ');
  const c=myTurn(r);
- if(c){const panel=document.createElement('div');panel.className='qr-panel';panel.innerHTML='<p class="qr-who">ตรวจในฐานะ'+roleName(c)+'</p><textarea maxlength="1500" placeholder="ความเห็น (ไม่บังคับ)" aria-label="ความเห็น"></textarea>';const note=panel.querySelector('textarea'),m=document.createElement('p');m.className='qr-msg';panel.append(quickButtons((res,btns)=>sendReview(r,res,note.value.trim(),btns,m)),m);box.append(panel)}
+ if(c){const panel=document.createElement('div');panel.className='qr-panel';panel.innerHTML='<p class="qr-who">ตรวจในฐานะ'+roleName(c)+'</p><textarea maxlength="1500" placeholder="ความเห็น (ไม่บังคับ)" aria-label="ความเห็น"></textarea>';const note=panel.querySelector('textarea');panel.append(quickButtons(res=>sendReview(r,res,note.value.trim(),c)));box.append(panel)}
  $('#detail').showModal();$('#detail').scrollTop=0
 }
 function quickButtons(onPick,{confirm}={}){
@@ -90,11 +124,62 @@ function quickButtons(onPick,{confirm}={}){
   clearTimeout(timer);onPick(result,btns)});
  return wrap
 }
-async function sendReview(r,result,note,buttons,msgEl){
- buttons.forEach(b=>b.disabled=true);
- try{await api('review',{id:r[2],result,note:note||''});const d=$('#detail');if(d.open)d.close();toast('บันทึกผล "'+result+'" แล้ว');await page(mode)}
- catch(err){msgEl.textContent=err.message;buttons.forEach(b=>b.disabled=false)}
+/* ผลตรวจ: ขึ้นบนจอทันที แล้วส่งไป Apps Script เบื้องหลังทีละรายการตามลำดับที่กด
+   คิวเก็บในเครื่อง (localStorage) ถ้าเน็ตหลุดหรือปิดแอป จะส่งต่อเมื่อกลับมาออนไลน์หรือเปิดแอปครั้งหน้า
+   ถ้าเซิร์ฟเวอร์ไม่รับ จะดึงรายการใหม่มาเทียบ ถ้าในชีตบันทึกผลเดียวกันไว้แล้วถือว่าสำเร็จ ไม่อย่างนั้นคืนสถานะและแจ้งผู้ตรวจ */
+let reviews=[],reviewErrors=[],pumping=false,retryTimer,syncTimer;
+const reviewKey=()=>storageKey+':reviews:'+owner;
+function saveReviews(){try{localStorage.setItem(reviewKey(),JSON.stringify(reviews))}catch{}}
+function loadReviews(){try{reviews=JSON.parse(localStorage.getItem(reviewKey())||'[]')}catch{reviews=[]}}
+const sending=(r,col)=>reviews.some(q=>q.id===r[2]&&q.col===col&&!q.sent);
+const isOpen=v=>!v||v==='รอตรวจ';
+function applyReview(r,q){r[q.col]=q.result;r[q.col+1]=q.note;r[q.col-1]=q.by}
+function overlay(data){for(const r of data)for(const q of reviews)if(q.id===r[2]&&isOpen(r[q.col]))applyReview(r,q);return data}
+function pruneReviews(data){
+ const now=Date.now(),byId=new Map(data.map(r=>[r[2],r]));
+ const keep=reviews.filter(q=>{if(!q.sent)return true;const r=byId.get(q.id);return r&&isOpen(r[q.col])&&now-q.sentAt<6e5});
+ if(keep.length!==reviews.length){reviews=keep;saveReviews()}
 }
+function sendReview(r,result,note,col){
+ const d=$('#detail');if(d.open)d.close();
+ const q={id:r[2],col,result,note:note||'',by:user[0],name:r[5],at:Date.now(),tries:0};
+ reviews=reviews.filter(x=>!(x.id===q.id&&x.col===col));reviews.push(q);saveReviews();
+ applyReview(r,q);renderList();toast('บันทึก "'+result+'" แล้ว');reviewBar();
+ clearTimeout(syncTimer);pumpReviews()
+}
+function reviewBar(){
+ let bar=$('#reviewbar');if(!bar){bar=document.createElement('div');bar.id='reviewbar';bar.setAttribute('role','status');$('#list').before(bar)}
+ const n=reviews.filter(q=>!q.sent).length;bar.replaceChildren();
+ if(n){const b=document.createElement('b');b.textContent=navigator.onLine?'⏳ กำลังส่งผลตรวจ '+n+' รายการ':'📵 ไม่มีอินเทอร์เน็ต ผลตรวจ '+n+' รายการรอส่ง';const t=document.createElement('div');t.textContent=navigator.onLine?'ตรวจรายการต่อไปได้เลย ระบบส่งให้เอง กรุณาอย่าเพิ่งปิดแอปจนข้อความนี้หายไป':'ระบบจะส่งให้เองเมื่อกลับมาออนไลน์ กรุณาอย่าเพิ่งปิดแอป';bar.append(b,t)}
+ for(const [i,e] of reviewErrors.entries()){const line=document.createElement('div');line.className='rb-err';line.textContent='✕ ส่งผล "'+e.result+'" ของ '+e.name+' ไม่สำเร็จ · '+e.msg+' · รายการนี้กลับเป็นรอตรวจแล้ว กรุณาตรวจใหม่';const x=document.createElement('button');x.type='button';x.textContent='ปิด';x.onclick=()=>{reviewErrors.splice(i,1);reviewBar()};line.append(x);bar.append(line)}
+ bar.hidden=!n&&!reviewErrors.length
+}
+/* เน็ตหลุด = ลองใหม่ไปเรื่อย ๆ, ต้องยืนยันตัวตน LINE ใหม่ = ลองใหม่ 3 ครั้งแล้วถือว่าไม่สำเร็จ */
+const netError=e=>e instanceof TypeError||e instanceof SyntaxError||/timeout|Failed to fetch|Load failed|network/i.test(e&&e.message||'');
+const authError=e=>/LINE|บัญชี|token/i.test(e&&e.message||'');
+const retryable=(e,q)=>netError(e)||(authError(e)&&q.tries<3);
+async function pumpReviews(){
+ if(pumping||!owner)return;
+ if(!navigator.onLine){reviewBar();return}
+ pumping=true;let sent=0;
+ try{
+  if(reviews.some(q=>!q.sent)&&!onlineSession){await authenticate();if(!onlineSession)return}
+  for(let q;(q=reviews.find(x=>!x.sent));){
+   try{await api('review',{id:q.id,result:q.result,note:q.note});q.sent=true;q.sentAt=Date.now();sent++}
+   catch(e){
+    if(retryable(e,q)){q.tries++;saveReviews();if(authError(e))onlineSession=false;clearTimeout(retryTimer);retryTimer=setTimeout(pumpReviews,Math.min(60,5*q.tries)*1000);break}
+    let ok=false;try{const data=await api('list');const r=data.find(x=>x[2]===q.id);ok=!!r&&r[q.col]===q.result;
+     if(!ok){reviews=reviews.filter(x=>x!==q);reviewErrors.push({name:q.name,result:q.result,msg:e.message||'เซิร์ฟเวอร์ไม่รับ'});saveList(data);allRows=overlay(data)}}
+    catch(e2){if(netError(e2)){q.tries++;saveReviews();clearTimeout(retryTimer);retryTimer=setTimeout(pumpReviews,Math.min(60,5*q.tries)*1000);break}throw e2}
+    if(ok){q.sent=true;q.sentAt=Date.now();sent++}else{saveReviews();showRows()}
+   }
+   saveReviews();updateCard(q.id)
+  }
+ }catch(e){toast('ส่งผลตรวจไม่สำเร็จ จะลองใหม่อัตโนมัติ')}
+ finally{pumping=false;reviewBar()}
+ if(sent&&!reviews.some(q=>!q.sent)){clearTimeout(syncTimer);syncTimer=setTimeout(()=>{if(!reviews.some(q=>!q.sent))refreshList()},15000)}
+}
+
 $('#close').onclick=()=>$('#detail').close();
 $('#detail').addEventListener('click',e=>{if(e.target===$('#detail'))$('#detail').close()});
 
@@ -129,7 +214,7 @@ $('#gps').onclick=()=>{
 function resetForm(){f.reset();$('#preview').hidden=true;$('#preview').removeAttribute('src');$('#drop .empty').hidden=false;$('#drop .change').hidden=true;showPin('');$('#gps').textContent='📍 ปักหมุดตำแหน่งปัจจุบัน';$('#manual').open=false;f.querySelectorAll('.err').forEach(e=>e.textContent='');f.querySelectorAll('.bad').forEach(e=>e.classList.remove('bad'));stepState()}
 async function resize(file){const bitmap=await createImageBitmap(file);let scale=Math.min(1,1280/Math.max(bitmap.width,bitmap.height));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(bitmap.width*scale));c.height=Math.max(1,Math.round(bitmap.height*scale));c.getContext('2d').drawImage(bitmap,0,0,c.width,c.height);bitmap.close();return c.toDataURL('image/jpeg',.8).split(',')[1]}
 
-$('#query').oninput=()=>{if(rows)renderList()};$('#news').onclick=()=>page('news');$('#refresh').onclick=()=>{if(user)page(mode);else location.reload()};$('#newBtn').onclick=()=>page('new');$('#today').onclick=()=>page('today');$('#all').onclick=()=>page('all');
+$('#query').oninput=()=>{if(rows)renderList()};$('#news').onclick=()=>page('news');$('#refresh').onclick=()=>{if(!user)return location.reload();pumpReviews();if(['today','all'].includes(mode))refreshList();else page(mode)};$('#newBtn').onclick=()=>page('new');$('#today').onclick=()=>page('today');$('#all').onclick=()=>page('all');
 
 /* คิวส่งงานออฟไลน์ (IndexedDB) ใช้ชื่อฐานข้อมูลเดิม งานที่ค้างในเครื่องจะส่งต่อได้ */
 const storageKey='pbd-demo:'+new URL('.',location.href).pathname+':'+CONFIG.liffId;
@@ -183,7 +268,8 @@ async function authenticate(){
 function applyProfile(data){
  if(admin&&data.user[2]==='sales')throw Error('หน้านี้สำหรับผู้ตรวจ');
  if(owner&&owner!==data.owner){resetForm();id=crypto.randomUUID();$('#outbox').replaceChildren()}
- owner=data.owner;user=data.user;$('#staff').textContent=user[0];$('#team').textContent=user[4]||'—';$('#who').textContent=user[0]+' · สาขา '+(user[3]||user[1]);
+ if(owner!==data.owner){allRows=null;photoData.clear();reviewErrors=[]}
+ owner=data.owner;user=data.user;loadReviews();$('#staff').textContent=user[0];$('#team').textContent=user[4]||'—';$('#who').textContent=user[0]+' · สาขา '+(user[3]||user[1]);
  f.product.replaceChildren();for(const p of ['',...data.products])f.product.add(new Option(p||'เลือกสินค้า',p));
  $('#app').hidden=false;$('#newBtn').hidden=admin
 }
@@ -205,8 +291,9 @@ f.onsubmit=async e=>{
   try{await authenticate()}catch(err){if(navigator.onLine&&!(err instanceof TypeError))throw err}
  }
  if(!onlineSession){const saved=JSON.parse(localStorage.getItem(storageKey)||'null');if(!saved||!saved.owner||admin)throw Error('กรุณาเปิดแอปและเข้าสู่ระบบขณะออนไลน์ก่อน');applyProfile(saved)}
- await page(onlineSession?'all':'new');await displayQueue();await flush()
+ await page(onlineSession?'all':'new');reviewBar();pumpReviews();await displayQueue();await flush()
  }catch(e){showError(e)}
 })();
-window.addEventListener('online',flush);document.addEventListener('visibilitychange',()=>{if(!document.hidden)flush()});setInterval(flush,30000);
+const syncAll=()=>{flush();pumpReviews()};
+window.addEventListener('online',syncAll);window.addEventListener('offline',reviewBar);document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncAll()});setInterval(syncAll,30000);
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
