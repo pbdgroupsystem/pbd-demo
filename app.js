@@ -300,14 +300,17 @@ async function teamPage(gen){
  for(const s of staff){
   const k=s.branch+'|'+s.team;let g=groups.get(k);
   if(!g){g=document.createElement('section');g.className='tg-branch';const p=data.periods[s.branch];
-   g.innerHTML='<h2><span>'+(s.team?'ทีม '+esc(s.team):'สาขา '+esc(s.branch))+'</span><small>'+esc(periodText(p))+'</small></h2>';list.append(g);groups.set(k,g)}
+   g.innerHTML='<h2><span>'+(s.team?'ทีม '+esc(s.team):'สาขา '+esc(s.branch))+'</span><small>วันนี้ '+esc(thaiDate(data.today))+'</small></h2>';list.append(g);groups.set(k,g)}
   const card=document.createElement('div');card.className='tm-row';card.dataset.find=[s.name,s.real,s.code,s.team].join(' ').toLowerCase();
-  const pct=s.min?Math.min(100,Math.round(s.passed/s.min*100)):0;
   const cell=(t,v,c)=>'<div class="'+(c||'')+'"><b>'+esc(v)+'</b><small>'+t+'</small></div>';
+  const dt=s.dayTarget,tl=s.todayLeft,pct=dt?Math.min(100,Math.round(((s.todayPassed||0)/dt)*100)):0;
+  const notes=[];
+  if(s.todayWaiting)notes.push('วันนี้รอตรวจ '+s.todayWaiting);if(s.todayFailed)notes.push('วันนี้ไม่ผ่าน '+s.todayFailed);
+  notes.push(s.min==null?'ยังไม่ได้ตั้งขั้นต่ำ':'ทั้งพีเรียด ผ่าน '+s.passed+' จาก '+s.min+' · เหลือ '+s.daysLeft+' วัน');
   card.innerHTML='<div class="tm-head"><strong>'+esc(s.name)+'</strong><small>'+esc([s.real,s.code?'รหัส '+s.code:''].filter(Boolean).join(' · '))+'</small></div>'
-   +'<div class="tm-stats">'+cell('ต้องทำ',s.min==null?'—':s.min)+cell('ส่งแล้ว',s.done)+cell('ผ่าน',s.passed,'pass')+cell('ต้องส่งเพิ่ม',s.min==null?'—':s.left,s.min!=null&&s.left>0?'need':'')+'</div>'
-   +(s.min==null?'<p class="hint">ยังไม่ได้ตั้งขั้นต่ำ</p>':'<div class="tm-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+pct+'"><i style="width:'+pct+'%"></i></div>')
-   +(s.waiting||s.failed?'<p class="hint">'+[s.waiting?'รอตรวจ '+s.waiting:'',s.failed?'ไม่ผ่าน '+s.failed:''].filter(Boolean).join(' · ')+(s.perDay?' · ควรส่งวันละ '+s.perDay:'')+'</p>':s.perDay?'<p class="hint">ควรส่งวันละ '+s.perDay+' (เหลือ '+s.daysLeft+' วัน)</p>':'');
+   +'<div class="tm-stats">'+cell('ต้องส่งวันนี้',dt==null?'—':dt)+cell('ส่งวันนี้',s.today||0)+cell('ผ่าน',s.todayPassed||0,'pass')+cell('ต้องส่งเพิ่ม',tl==null?'—':tl,tl>0?'need':'')+'</div>'
+   +(dt?'<div class="tm-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+pct+'"><i style="width:'+pct+'%"></i></div>':'')
+   +'<p class="hint">'+esc(notes.join(' · '))+'</p>';
   g.append(card)
  }
  for(const g of groups.values())g.querySelector('h2 span').textContent+=' · '+g.querySelectorAll('.tm-row').length+' คน';
@@ -327,7 +330,7 @@ function drawGoal(d){
  if(s.min==null)foot='ยังไม่ได้ตั้งขั้นต่ำ · วันนี้ส่งแล้ว '+s.today;
  else if(s.left===0&&s.passed>=s.min)foot='ครบขั้นต่ำแล้ว · วันนี้ส่งแล้ว '+s.today;
  else if(s.left===0)foot='ส่งครบแล้ว รอผลตรวจ '+s.waiting+' รายการ · วันนี้ส่งแล้ว '+s.today;
- else foot='ต้องส่งอีกวันละ '+s.perDay+' (เหลือ '+s.daysLeft+' วัน) · วันนี้ส่งแล้ว '+s.today;
+ else foot='วันนี้ต้องส่ง '+s.perDay+' · ส่งแล้ว '+s.today+(s.todayLeft>0?' · ต้องส่งเพิ่ม '+s.todayLeft:' · ครบของวันนี้แล้ว')+' (เหลือ '+s.daysLeft+' วัน)';
  box.innerHTML='<div class="goal-head"><b>เป้าสาธิตพีเรียดนี้</b><small>'+esc(periodText(d.period))+'</small></div>'
   +'<div class="tm-stats">'+cell('ต้องส่ง',s.min==null?'—':s.min)+cell('ส่งแล้ว',s.done)+cell('ผ่าน',s.passed,'pass')+cell('ต้องส่งเพิ่ม',s.min==null?'—':s.left,s.min!=null&&s.left>0?'need':'')+'</div>'
   +(s.min==null?'':'<div class="tm-bar"><i style="width:'+pct+'%"></i></div>')
