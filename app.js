@@ -49,14 +49,18 @@ const bkkDay=d=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Bangkok'}).forma
 function dayLabel(iso){const t=bkkDay(new Date()),y=bkkDay(new Date(Date.now()-864e5)),[Y,M,D]=String(iso).split('-');const plain=D?Number(D)+' '+months[Number(M)-1]+' '+Y:iso;return iso===t?'วันนี้ · '+plain:iso===y?'เมื่อวาน · '+plain:plain}
 const mapUrl=loc=>'https://maps.google.com/?q='+encodeURIComponent(loc);
 
-const titles={today:'สาธิตวันนี้',all:'สาธิตรวม',new:'ส่งสาธิต',news:'ประชาสัมพันธ์'};
+const titles={today:'สาธิตวันนี้',all:'สาธิตรวม',new:'ส่งสาธิต',news:'ประชาสัมพันธ์',settings:'ตั้งค่าขั้นต่ำสาธิต'};
 async function page(m){
+ if(settingsDirty()&&!confirm('ขั้นต่ำที่แก้ยังไม่ได้บันทึก ต้องการออกจากหน้านี้หรือไม่'))return;
+ tgEdits.clear();
  const gen=++generation;if(m!==mode){$('#query').value='';chip='all'}mode=m;document.body.dataset.page=m;$('#bottomNav').hidden=false;
  $('#pageTitle').textContent=titles[m];
- for(const [k,b] of Object.entries({new:'newBtn',today:'today',all:'all',news:'news'}))$('#'+b).classList.toggle('active',m===k);
- const listPage=m==='today'||m==='all';$('#filter').hidden=!listPage;$('#chips').hidden=true;
+ for(const [k,b] of Object.entries({new:'newBtn',today:'today',all:'all',news:'news',settings:'settings'}))if($('#'+b))$('#'+b).classList.toggle('active',m===k);
+ const listPage=m==='today'||m==='all';$('#filter').hidden=!listPage&&m!=='settings';$('#chips').hidden=true;
+ $('#query').placeholder=m==='settings'?'ค้นหาชื่อ รหัส หรือทีม':'ค้นหา ชื่อลูกค้า เบอร์โทร หรือสินค้า';
  f.hidden=m!=='new';const list=$('#list');list.replaceChildren();msg('');window.scrollTo(0,0);
  if(m==='new')return;
+ if(m==='settings')return settingsPage(gen);
  if(m==='news'){msg('กำลังโหลดประกาศ…','loading');try{const news=await api('news');if(gen!==generation)return;msg(news.length?'':'ยังไม่มีประกาศ');for(const [title,body] of news){const a=document.createElement('article');a.className='news';a.innerHTML='<h2>'+esc(title)+'</h2><p>'+esc(body)+'</p>';list.append(a)}}catch(e){if(gen===generation)showError(e)}return}
  if(!allRows){const saved=cachedList();if(saved)allRows=overlay(saved)}
  if(allRows)showRows();else msg('กำลังโหลดรายการ…','loading');
@@ -180,6 +184,81 @@ async function pumpReviews(){
  if(sent&&!reviews.some(q=>!q.sent)){clearTimeout(syncTimer);syncTimer=setTimeout(()=>{if(!reviews.some(q=>!q.sent))refreshList()},15000)}
 }
 
+
+/* ตั้งค่าขั้นต่ำสาธิตต่อพีเรียด (เฉพาะแอดมินสาขาในหน้าผู้ตรวจ)
+   Apps Script ส่งรายชื่อพนักงานในสาขาที่แอดมินดูแล พร้อมขั้นต่ำที่ตั้งไว้ และจำนวนที่ส่งในพีเรียดนี้
+   ค่าที่แก้จะยังไม่ส่งจนกว่าจะกดบันทึก */
+const tgEdits=new Map();let tgData=null;
+const settingsDirty=()=>mode==='settings'&&tgEdits.size>0;
+const BRANCH_ORDER=['ZH','TG','APT','SD','NT','JK','LS','OF'];
+function thaiDate(iso){const [Y,M,D]=String(iso).split('-').map(Number);return D+' '+months[M-1]+' '+(Y+543)}
+async function settingsPage(gen){
+ msg('กำลังโหลดรายชื่อพนักงาน…','loading');
+ let data;
+ try{data=await api('targets')}
+ catch(e){if(gen!==generation)return;msg(/คำสั่งไม่ถูกต้อง|ไม่มีสิทธิ์ดูรายการ/.test(e.message||'')?'ระบบหลังบ้านยังไม่รองรับหน้าตั้งค่านี้ กรุณาแจ้งผู้ดูแลระบบให้อัปเดต Apps Script':(e.message||'โหลดไม่สำเร็จ ลองกดรีเฟรชอีกครั้ง'),'error');return}
+ if(gen!==generation)return;msg('');drawSettings(data)
+}
+function progressText(s){
+ const base='พีเรียดนี้ส่งแล้ว '+s.done+(s.passed?' · ผ่านครบ '+s.passed:'');
+ return s.min==null?base:base+' จากขั้นต่ำ '+s.min
+}
+function drawSettings(data){
+ tgData=data;tgEdits.clear();
+ const list=$('#list');list.replaceChildren();
+ const intro=document.createElement('div');intro.className='tg-intro';
+ intro.innerHTML='<b>พีเรียดนี้ '+esc(thaiDate(data.period.from))+' – '+esc(thaiDate(data.period.to))+'</b><p>ใส่จำนวนสาธิตขั้นต่ำที่พนักงานแต่ละคนต้องทำใน 1 พีเรียด (วันที่ 3–16 และ 17–2 ของเดือน) ค่าที่บันทึกใช้ทุกพีเรียดจนกว่าจะแก้ ช่องว่าง = ยังไม่กำหนด</p>';
+ list.append(intro);
+ if(!data.staff.length){msg('ไม่พบพนักงานขายในสาขาที่คุณดูแล ('+(data.branches||[]).join(', ')+')','empty');return}
+ const rank=b=>{const i=BRANCH_ORDER.indexOf(b);return i<0?99:i};
+ const staff=data.staff.slice().sort((a,b)=>rank(a.branch)-rank(b.branch)||a.team.localeCompare(b.team)||a.name.localeCompare(b.name,'th'));
+ const groups=new Map();
+ for(const s of staff){
+  let g=groups.get(s.branch);
+  if(!g){g=document.createElement('section');g.className='tg-branch';g.dataset.branch=s.branch;
+   g.innerHTML='<h2><span>สาขา '+esc(s.branch)+'</span><small></small></h2><div class="tg-fill"><input type="number" inputmode="numeric" min="0" max="999" step="1" placeholder="จำนวน" aria-label="ขั้นต่ำสำหรับทุกคนในสาขา '+esc(s.branch)+'"><button type="button">ใส่ให้ทุกคนในสาขา</button></div>';
+   const [fi,fb]=g.querySelectorAll('.tg-fill input,.tg-fill button');
+   fb.onclick=()=>{const v=fi.value.trim();if(!/^\d{1,3}$/.test(v)){toast('ใส่จำนวนเป็นตัวเลข 0–999 ก่อน');fi.focus();return}
+    g.querySelectorAll('.tg-row:not([hidden]) .tg-in input').forEach(inp=>{inp.value=String(Number(v));markEdit(inp)});toast('ใส่ '+Number(v)+' ให้ทุกคนในสาขา '+s.branch+' แล้ว กดบันทึกเพื่อยืนยัน')};
+   list.append(g);groups.set(s.branch,g)}
+  const row=document.createElement('div');row.className='tg-row';row.dataset.key=s.key;
+  row.dataset.find=[s.name,s.real,s.code,s.team].join(' ').toLowerCase();
+  const sub=[s.real,s.code?'รหัส '+s.code:'',s.team?'ทีม '+s.team:''].filter(Boolean).join(' · ');
+  const state=s.min==null?'':s.done>=s.min?' ok':' low';
+  row.innerHTML='<div class="tg-who"><strong>'+esc(s.name)+'</strong><small>'+esc(sub)+'</small><span class="tg-prog'+state+'">'+esc(progressText(s))+'</span>'+(s.demoOn?'':'<span class="tg-off">ยังไม่เปิดสิทธิ์ PBD Demo</span>')+'</div>'
+   +'<label class="tg-in"><span class="vh">ขั้นต่ำของ '+esc(s.name)+'</span><input type="number" inputmode="numeric" min="0" max="999" step="1" placeholder="—"><small>ต่อพีเรียด</small></label>';
+  const inp=row.querySelector('input');inp.value=s.min==null?'':String(s.min);inp.dataset.orig=inp.value;inp.oninput=()=>markEdit(inp);
+  g.append(row)
+ }
+ for(const g of groups.values())g.querySelector('h2 small').textContent=g.querySelectorAll('.tg-row').length+' คน';
+ const bar=document.createElement('div');bar.id='tgSave';bar.innerHTML='<span></span><button type="button" class="primary">บันทึกขั้นต่ำ</button>';
+ bar.querySelector('button').onclick=saveSettings;list.append(bar);
+ filterSettings();updateSaveBar()
+}
+function markEdit(inp){
+ const key=inp.closest('.tg-row').dataset.key,v=inp.value.trim(),bad=v!==''&&!/^\d{1,3}$/.test(v);
+ inp.closest('.tg-in').classList.toggle('bad',bad);
+ if(v===inp.dataset.orig)tgEdits.delete(key);else tgEdits.set(key,v);
+ inp.closest('.tg-row').classList.toggle('edited',tgEdits.has(key));updateSaveBar()
+}
+function updateSaveBar(){
+ const bar=$('#tgSave');if(!bar)return;const n=tgEdits.size,bad=document.querySelectorAll('.tg-in.bad').length;
+ bar.querySelector('span').textContent=bad?'มีช่องที่ไม่ใช่ตัวเลข '+bad+' ช่อง':n?'แก้แล้ว '+n+' คน ยังไม่ได้บันทึก':'ยังไม่มีการแก้ไข';
+ bar.classList.toggle('dirty',n>0);bar.querySelector('button').disabled=!n||!!bad
+}
+function filterSettings(){
+ if(mode!=='settings')return;const q=$('#query').value.trim().toLowerCase();let shown=0;
+ document.querySelectorAll('.tg-branch').forEach(g=>{let n=0;g.querySelectorAll('.tg-row').forEach(r=>{const on=!q||r.dataset.find.includes(q);r.hidden=!on;if(on)n++});g.hidden=!n;shown+=n});
+ if(tgData&&tgData.staff.length)msg(shown?'':'ไม่พบพนักงานที่ตรงกับการค้นหา','empty')
+}
+async function saveSettings(){
+ const btn=$('#tgSave button'),items=[...tgEdits].map(([key,min])=>({key,min}));if(!items.length)return;
+ btn.disabled=true;btn.textContent='กำลังบันทึก…';
+ try{const data=await api('setTargets',{items});drawSettings(data);toast('บันทึกขั้นต่ำแล้ว '+items.length+' คน')}
+ catch(e){toast('บันทึกไม่สำเร็จ · '+(e.message||'ลองใหม่อีกครั้ง'));btn.textContent='บันทึกขั้นต่ำ';updateSaveBar()}
+}
+window.addEventListener('beforeunload',e=>{if(settingsDirty()){e.preventDefault();e.returnValue=''}});
+
 $('#close').onclick=()=>$('#detail').close();
 $('#detail').addEventListener('click',e=>{if(e.target===$('#detail'))$('#detail').close()});
 
@@ -214,7 +293,7 @@ $('#gps').onclick=()=>{
 function resetForm(){f.reset();$('#preview').hidden=true;$('#preview').removeAttribute('src');$('#drop .empty').hidden=false;$('#drop .change').hidden=true;showPin('');$('#gps').textContent='📍 ปักหมุดตำแหน่งปัจจุบัน';$('#manual').open=false;f.querySelectorAll('.err').forEach(e=>e.textContent='');f.querySelectorAll('.bad').forEach(e=>e.classList.remove('bad'));stepState()}
 async function resize(file){const bitmap=await createImageBitmap(file);let scale=Math.min(1,1280/Math.max(bitmap.width,bitmap.height));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(bitmap.width*scale));c.height=Math.max(1,Math.round(bitmap.height*scale));c.getContext('2d').drawImage(bitmap,0,0,c.width,c.height);bitmap.close();return c.toDataURL('image/jpeg',.8).split(',')[1]}
 
-$('#query').oninput=()=>{if(rows)renderList()};$('#news').onclick=()=>page('news');$('#refresh').onclick=()=>{if(!user)return location.reload();pumpReviews();if(['today','all'].includes(mode))refreshList();else page(mode)};$('#newBtn').onclick=()=>page('new');$('#today').onclick=()=>page('today');$('#all').onclick=()=>page('all');
+$('#query').oninput=()=>{if(mode==='settings')filterSettings();else if(rows)renderList()};if($('#settings'))$('#settings').onclick=()=>page('settings');$('#news').onclick=()=>page('news');$('#refresh').onclick=()=>{if(!user)return location.reload();pumpReviews();if(['today','all'].includes(mode))refreshList();else page(mode)};$('#newBtn').onclick=()=>page('new');$('#today').onclick=()=>page('today');$('#all').onclick=()=>page('all');
 
 /* คิวส่งงานออฟไลน์ (IndexedDB) ใช้ชื่อฐานข้อมูลเดิม งานที่ค้างในเครื่องจะส่งต่อได้ */
 const storageKey='pbd-demo:'+new URL('.',location.href).pathname+':'+CONFIG.liffId;
@@ -271,7 +350,8 @@ function applyProfile(data){
  if(owner!==data.owner){allRows=null;photoData.clear();reviewErrors=[]}
  owner=data.owner;user=data.user;loadReviews();$('#staff').textContent=user[0];$('#team').textContent=user[4]||'—';$('#who').textContent=user[0]+' · สาขา '+(user[3]||user[1]);
  f.product.replaceChildren();for(const p of ['',...data.products])f.product.add(new Option(p||'เลือกสินค้า',p));
- $('#app').hidden=false;$('#newBtn').hidden=admin
+ $('#app').hidden=false;$('#newBtn').hidden=admin;
+ if($('#settings'))$('#settings').hidden=!(admin&&user[2]==='admin')
 }
 f.onsubmit=async e=>{
  e.preventDefault();

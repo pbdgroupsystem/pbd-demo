@@ -150,8 +150,7 @@ dialog::backdrop{background:#182a2780}
 #toast{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:9;background:#142139ee;color:#fff;padding:12px 18px;border-radius:14px;font-size:15px;font-weight:600;box-shadow:0 4px 14px #0004;width:max-content;max-width:calc(100vw - 32px);text-align:center}
 
 /* เมนูล่าง */
-#bottomNav{position:fixed;inset:auto 0 0;z-index:6;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--nav);padding:0 0 env(safe-area-inset-bottom,0px);box-shadow:0 -2px 8px #0002}
-#bottomNav:has(#newBtn[hidden]){grid-template-columns:repeat(3,minmax(0,1fr))}
+#bottomNav{position:fixed;inset:auto 0 0;z-index:6;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);background:var(--nav);padding:0 0 env(safe-area-inset-bottom,0px);box-shadow:0 -2px 8px #0002}
 #bottomNav button{color:#fff;background:transparent;border:0;border-radius:0;padding:8px 2px;font-size:13px;min-height:66px;font-weight:600}
 #bottomNav button.active{background:var(--wine);box-shadow:inset 0 3px #ffd2d2}
 #bottomNav i{display:block;font:22px/1.15 system-ui;font-style:normal;margin-bottom:3px}
@@ -170,3 +169,26 @@ dialog::backdrop{background:#182a2780}
 .ck.sending{opacity:.65}
 #refresh.spin{animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
+
+/* ตั้งค่าขั้นต่ำสาธิต */
+.tg-intro{background:var(--paper);border-radius:var(--r);box-shadow:0 1px 4px #0002;padding:14px 16px;margin-bottom:14px;border-top:4px solid var(--wine)}
+.tg-intro b{font-size:16px}
+.tg-intro p{margin:4px 0 0;font-size:14px;color:var(--muted)}
+.tg-fill{grid-column:1/-1;display:flex;gap:8px;margin:0 0 10px}
+.tg-fill input{width:110px;flex:none;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:16px;min-height:46px;background:#fff}
+.tg-fill button{flex:1;border:1px solid var(--softline);background:var(--soft);color:var(--red);border-radius:12px;font-weight:700;font-size:15px;min-height:46px;padding:8px 12px}
+.tg-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;background:var(--paper);border-radius:14px;box-shadow:0 1px 3px #0002;padding:12px 14px;margin-bottom:8px;border-left:5px solid var(--line)}
+.tg-row.edited{border-left-color:#d4a72c;background:#fffdf5}
+.tg-who{display:grid;gap:2px}
+.tg-who strong{font-size:16px;overflow-wrap:anywhere}
+.tg-who small{font-size:13px;color:var(--muted)}
+.tg-prog{font-size:13px;color:var(--muted)}
+.tg-prog.ok{color:#136b37;font-weight:600}.tg-prog.low{color:#9b1c1c;font-weight:600}
+.tg-off{font-size:12px;font-weight:700;color:#7a5b00;background:var(--note);border-radius:999px;padding:2px 8px;justify-self:start}
+.tg-in{display:grid;justify-items:center;gap:2px;font-size:12px;color:var(--muted)}
+.tg-in input{width:84px;border:1px solid var(--line);border-radius:12px;padding:10px 8px;font-size:20px;font-weight:700;text-align:center;min-height:52px;background:#fff}
+.tg-in.bad input{border-color:var(--fail);background:#fffafa}
+#tgSave{position:sticky;bottom:calc(76px + env(safe-area-inset-bottom,0px));z-index:4;display:flex;gap:12px;align-items:center;background:var(--paper);border-radius:16px;box-shadow:0 2px 12px #0003;padding:10px 12px;margin-top:6px;grid-column:1/-1}
+#tgSave span{flex:1;font-size:14px;color:var(--muted)}
+#tgSave.dirty span{color:#7a5b00;font-weight:700}
+#tgSave .primary{width:auto;flex:none;min-height:50px;padding:0 22px;margin:0;font-size:16px}
