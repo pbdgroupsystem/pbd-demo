@@ -227,21 +227,21 @@ function drawSettings(data){
  const list=$('#list');list.replaceChildren();
  const top=document.createElement('div');top.className='tg-intro';
  const count=b=>data.staff.filter(s=>s.branch===b).length;
- top.innerHTML='<label class="tg-pick">สาขา<select aria-label="เลือกสาขา">'+branches.map(b=>'<option value="'+esc(b)+'"'+(b===tgBranch?' selected':'')+'>สาขา '+esc(b)+' ('+count(b)+' คน)</option>').join('')+'</select></label>'
-  +'<div class="tg-period"><b>พีเรียดของสาขา</b><div class="tg-dates"><label>วันเริ่ม<input type="date" name="pfrom"></label><label>วันสิ้นสุด<input type="date" name="pto"></label></div><p class="hint tg-phint"></p><button type="button" class="tg-std" hidden>กลับไปใช้รอบปกติ</button></div>';
+ top.innerHTML='<div class="tg-period"><b>พีเรียด (ใช้ทุกสาขา)</b><div class="tg-dates"><label>วันเริ่ม<input type="date" name="pfrom"></label><label>วันสิ้นสุด<input type="date" name="pto"></label></div><p class="hint tg-phint"></p><button type="button" class="tg-std" hidden>กลับไปใช้รอบปกติ</button></div>'
+  +'<label class="tg-pick">ขั้นต่ำของสาขา<select aria-label="เลือกสาขา">'+branches.map(b=>'<option value="'+esc(b)+'"'+(b===tgBranch?' selected':'')+'>สาขา '+esc(b)+' ('+count(b)+' คน)</option>').join('')+'</select></label>';
  const sel=top.querySelector('select');
- sel.onchange=()=>{if(settingsDirty()&&!confirm('ค่าที่แก้ของสาขา '+tgBranch+' ยังไม่ได้บันทึก ต้องการเปลี่ยนสาขาหรือไม่')){sel.value=tgBranch;return}
+ sel.onchange=()=>{if(settingsDirty()&&!confirm('ค่าที่แก้ยังไม่ได้บันทึก ต้องการเปลี่ยนสาขาหรือไม่')){sel.value=tgBranch;return}
   tgBranch=sel.value;try{localStorage.setItem(storageKey+':tgBranch:'+owner,tgBranch)}catch{}drawSettings(tgData)};
  list.append(top);
- const p=data.periods[tgBranch]||{},pf=top.querySelector('[name=pfrom]'),pt=top.querySelector('[name=pto]'),std=top.querySelector('.tg-std');
+ const p=data.period||data.periods[tgBranch]||{},pf=top.querySelector('[name=pfrom]'),pt=top.querySelector('[name=pto]'),std=top.querySelector('.tg-std');
  pf.value=p.savedFrom||p.from||'';pt.value=p.savedTo||p.to||'';pf.dataset.orig=pf.value;pt.dataset.orig=pt.value;
  top.querySelector('.tg-phint').textContent=p.custom?'ใช้ช่วงที่ตั้งไว้ · นับยอดตั้งแต่ '+periodText(p)
   :p.savedFrom?'ช่วงที่ตั้งไว้ไม่ครอบคลุมวันนี้ ตอนนี้นับตามรอบปกติ '+periodText(p)
   :'ยังไม่ได้ตั้งวันที่ ตอนนี้นับตามรอบปกติ (วันที่ 3–16 และ 17–2) คือ '+periodText(p);
  std.hidden=!p.savedFrom;
- const perEdit=()=>{tgPer=pf.value===pf.dataset.orig&&pt.value===pt.dataset.orig?null:{branch:tgBranch,from:pf.value,to:pt.value};updateSaveBar()};
+ const perEdit=()=>{tgPer=pf.value===pf.dataset.orig&&pt.value===pt.dataset.orig?null:{from:pf.value,to:pt.value};updateSaveBar()};
  pf.oninput=pt.oninput=pf.onchange=pt.onchange=perEdit;
- std.onclick=()=>{pf.value=p.stdFrom;pt.value=p.stdTo;tgPer={branch:tgBranch,from:'',to:''};std.hidden=true;top.querySelector('.tg-phint').textContent='จะกลับไปใช้รอบปกติ '+thaiDate(p.stdFrom)+' – '+thaiDate(p.stdTo)+' เมื่อกดบันทึก';updateSaveBar()};
+ std.onclick=()=>{pf.value=p.stdFrom;pt.value=p.stdTo;tgPer={from:'',to:''};std.hidden=true;top.querySelector('.tg-phint').textContent='จะกลับไปใช้รอบปกติ '+thaiDate(p.stdFrom)+' – '+thaiDate(p.stdTo)+' เมื่อกดบันทึก';updateSaveBar()};
  const staff=data.staff.filter(s=>s.branch===tgBranch).sort((a,b)=>a.team.localeCompare(b.team)||a.name.localeCompare(b.name,'th'));
  const g=document.createElement('section');g.className='tg-branch';
  g.innerHTML='<h2><span>ขั้นต่ำต่อพีเรียด · สาขา '+esc(tgBranch)+'</span><small>'+staff.length+' คน</small></h2>'
@@ -276,14 +276,14 @@ function periodProblem(){
 function updateSaveBar(){
  const bar=$('#tgSave');if(!bar)return;
  const n=tgEdits.size,bad=document.querySelectorAll('.tg-in.bad').length,pp=periodProblem(),parts=[];
- if(tgPer)parts.push('วันที่พีเรียด');if(n)parts.push('ขั้นต่ำ '+n+' คน');
+ if(tgPer)parts.push('วันที่พีเรียด (ทุกสาขา)');if(n)parts.push('ขั้นต่ำ '+n+' คน');
  bar.querySelector('span').textContent=bad?'มีช่องที่ไม่ใช่ตัวเลข '+bad+' ช่อง':pp?pp:parts.length?'แก้ '+parts.join(' และ ')+' ยังไม่ได้บันทึก':'ยังไม่มีการแก้ไข';
  bar.classList.toggle('dirty',parts.length>0);bar.querySelector('button').disabled=!parts.length||!!bad||!!pp
 }
 async function saveSettings(){
  const btn=$('#tgSave button'),items=[...tgEdits].map(([key,min])=>({key,min}));if(!items.length&&!tgPer)return;
  btn.disabled=true;btn.textContent='กำลังบันทึก…';
- try{const data=await api('setTargets',{items,period:tgPer});drawSettings(data);toast('บันทึกข้อมูลสาขา '+tgBranch+' แล้ว')}
+ try{const data=await api('setTargets',{items,period:tgPer});drawSettings(data);toast('บันทึกข้อมูลแล้ว')}
  catch(e){toast('บันทึกไม่สำเร็จ · '+(e.message||'ลองใหม่อีกครั้ง'));btn.textContent='บันทึกข้อมูล';updateSaveBar()}
 }
 window.addEventListener('beforeunload',e=>{if(settingsDirty()){e.preventDefault();e.returnValue=''}});
