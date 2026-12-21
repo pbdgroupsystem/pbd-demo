@@ -50,13 +50,13 @@ const bkkDay=d=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Bangkok'}).forma
 function dayLabel(iso){const t=bkkDay(new Date()),y=bkkDay(new Date(Date.now()-864e5)),[Y,M,D]=String(iso).split('-');const plain=D?Number(D)+' '+months[Number(M)-1]+' '+Y:iso;return iso===t?'วันนี้ · '+plain:iso===y?'เมื่อวาน · '+plain:plain}
 const mapUrl=loc=>'https://maps.google.com/?q='+encodeURIComponent(loc);
 
-const titles={today:'สาธิตวันนี้',all:'สาธิตรวม',new:'ส่งสาธิต',news:'ประชาสัมพันธ์',settings:'ตั้งค่าขั้นต่ำสาธิต',team:'สาธิตที่ต้องส่ง'};
+const titles={today:'สาธิตวันนี้',all:'สาธิตรวม',new:'ส่งสาธิต',settings:'ตั้งค่าขั้นต่ำสาธิต',team:'สาธิตที่ต้องส่ง'};
 async function page(m){
  if(settingsDirty()&&!confirm('ขั้นต่ำที่แก้ยังไม่ได้บันทึก ต้องการออกจากหน้านี้หรือไม่'))return;
  tgEdits.clear();
  const gen=++generation;if(m!==mode){$('#query').value='';chip='all'}mode=m;document.body.dataset.page=m;$('#bottomNav').hidden=false;
  $('#pageTitle').textContent=titles[m];
- for(const [k,b] of Object.entries({new:'newBtn',today:'today',all:'all',news:'news',settings:'settings',team:'teamBtn'}))if($('#'+b))$('#'+b).classList.toggle('active',m===k);
+ for(const [k,b] of Object.entries({new:'newBtn',today:'today',all:'all',settings:'settings',team:'teamBtn'}))if($('#'+b))$('#'+b).classList.toggle('active',m===k);
  const listPage=m==='today'||m==='all';$('#filter').hidden=!listPage&&m!=='settings'&&m!=='team';if($('#goal'))$('#goal').hidden=!listPage;$('#chips').hidden=true;
  $('#query').placeholder=m==='settings'||m==='team'?'ค้นหาชื่อ รหัส หรือทีม':'ค้นหา ชื่อลูกค้า เบอร์โทร หรือสินค้า';
  f.hidden=m!=='new';const list=$('#list');list.replaceChildren();msg('');window.scrollTo(0,0);
@@ -64,7 +64,6 @@ async function page(m){
  if(m==='settings')return settingsPage(gen);
  if(m==='team')return teamPage(gen);
  if(!admin)loadGoal();
- if(m==='news'){msg('กำลังโหลดประกาศ…','loading');try{const news=await api('news');if(gen!==generation)return;msg(news.length?'':'ยังไม่มีประกาศ');for(const [title,body] of news){const a=document.createElement('article');a.className='news';a.innerHTML='<h2>'+esc(title)+'</h2><p>'+esc(body)+'</p>';list.append(a)}}catch(e){if(gen===generation)showError(e)}return}
  if(!allRows){const saved=cachedList();if(saved)allRows=overlay(saved)}
  if(allRows)showRows();else msg('กำลังโหลดรายการ…','loading');
  await refreshList()
@@ -389,7 +388,7 @@ $('#gps').onclick=()=>{
 function resetForm(){f.reset();$('#preview').hidden=true;$('#preview').removeAttribute('src');$('#drop .empty').hidden=false;$('#drop .change').hidden=true;showPin('');$('#gps').textContent='📍 ปักหมุดตำแหน่งปัจจุบัน';$('#manual').open=false;f.querySelectorAll('.err').forEach(e=>e.textContent='');f.querySelectorAll('.bad').forEach(e=>e.classList.remove('bad'));stepState()}
 async function resize(file){const bitmap=await createImageBitmap(file);let scale=Math.min(1,1280/Math.max(bitmap.width,bitmap.height));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(bitmap.width*scale));c.height=Math.max(1,Math.round(bitmap.height*scale));c.getContext('2d').drawImage(bitmap,0,0,c.width,c.height);bitmap.close();return c.toDataURL('image/jpeg',.8).split(',')[1]}
 
-$('#query').oninput=()=>{if(mode==='settings'||mode==='team')filterRows();else if(rows)renderList()};if($('#settings'))$('#settings').onclick=()=>page('settings');if($('#teamBtn'))$('#teamBtn').onclick=()=>page('team');$('#news').onclick=()=>page('news');$('#refresh').onclick=()=>{if(!user)return location.reload();pumpReviews();if(['today','all'].includes(mode)){refreshList();loadGoal()}else page(mode)};$('#newBtn').onclick=()=>page('new');$('#today').onclick=()=>page('today');$('#all').onclick=()=>page('all');
+$('#query').oninput=()=>{if(mode==='settings'||mode==='team')filterRows();else if(rows)renderList()};if($('#settings'))$('#settings').onclick=()=>page('settings');if($('#teamBtn'))$('#teamBtn').onclick=()=>page('team');$('#refresh').onclick=()=>{if(!user)return location.reload();pumpReviews();if(['today','all'].includes(mode)){refreshList();loadGoal()}else page(mode)};$('#newBtn').onclick=()=>page('new');$('#today').onclick=()=>page('today');$('#all').onclick=()=>page('all');
 
 /* คิวส่งงานออฟไลน์ (IndexedDB) ใช้ชื่อฐานข้อมูลเดิม งานที่ค้างในเครื่องจะส่งต่อได้ */
 const storageKey='pbd-demo:'+new URL('.',location.href).pathname+':'+CONFIG.liffId;
