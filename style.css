@@ -192,3 +192,35 @@ dialog::backdrop{background:#182a2780}
 #tgSave span{flex:1;font-size:14px;color:var(--muted)}
 #tgSave.dirty span{color:#7a5b00;font-weight:700}
 #tgSave .primary{width:auto;flex:none;min-height:50px;padding:0 22px;margin:0;font-size:16px}
+
+.tg-pick{display:grid;gap:6px;font-size:14px;font-weight:600;margin-bottom:12px}
+.tg-pick select,.tg-dates input{width:100%;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:16px;min-height:48px;background-color:#fff}
+.tg-pick select{appearance:none;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9' fill='none' stroke='%23536478' stroke-width='2.2'%3E%3Cpath d='m1 1 6 6 6-6'/%3E%3C/svg%3E") right 14px center/14px no-repeat;padding-right:40px;font-weight:700}
+.tg-period{border-top:1px solid #edf0f3;padding-top:12px}
+.tg-dates{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:6px}
+.tg-dates label{display:grid;gap:4px;font-size:13px;color:var(--muted)}
+.tg-phint{margin:8px 0 0}
+.tg-std{margin-top:8px;border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 14px;font-size:13px;color:var(--muted);min-height:38px}
+#list section.tg-branch>p.hint{grid-column:1/-1;margin:0 2px 10px}
+/* สาธิตที่ต้องส่ง + การ์ดเป้าพนักงาน */
+.tm-row,#goal{background:var(--paper);border-radius:var(--r);box-shadow:0 1px 4px #0002;padding:12px 14px;margin-bottom:10px}
+.tm-head{display:grid;gap:1px;margin-bottom:8px}
+.tm-head strong{font-size:16px}
+.tm-head small{font-size:13px;color:var(--muted)}
+.tm-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;text-align:center}
+.tm-stats div{background:var(--canvas);border-radius:10px;padding:6px 2px}
+.tm-stats b{display:block;font-size:20px;line-height:1.2}
+.tm-stats small{font-size:12px;color:var(--muted)}
+.tm-stats .pass b{color:#136b37}.tm-stats .need{background:var(--failbg)}.tm-stats .need b{color:#9b1c1c}
+.tm-bar{height:8px;border-radius:99px;background:var(--canvas);overflow:hidden;margin-top:10px}
+.tm-bar i{display:block;height:100%;background:var(--pass);border-radius:99px}
+.tm-row .hint{margin:6px 0 0;display:block}
+#goal{border-top:4px solid var(--red);margin-bottom:12px}
+.goal-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.goal-head b{font-size:16px}.goal-head small{font-size:13px;color:var(--muted)}
+.goal-foot{margin:8px 0 0;font-size:14px;font-weight:600;color:var(--wine)}
+/* ดูรูปเต็ม */
+.hero{cursor:zoom-in}
+#viewer{position:fixed;inset:0;z-index:20;background:#000e;display:flex;align-items:center;justify-content:center;overflow:auto;touch-action:pinch-zoom}
+#viewer img{max-width:100%;max-height:100%;object-fit:contain}
+#viewer button{position:fixed;top:calc(10px + env(safe-area-inset-top,0px));right:10px;background:#fff3}
