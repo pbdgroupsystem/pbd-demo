@@ -39,8 +39,9 @@ function showPhoto(img,id){const v=photoData.get(owner+':'+id);if(v)img.src='dat
 const checks=[{name:'หัวหน้าทีม',col:11,note:12,by:10},{name:'บัญชี',col:14,note:15,by:13},{name:'AI',col:16,note:17}];
 const verdictClass=v=>v==='ผ่าน'?'c-pass':v==='ไม่ผ่าน'?'c-fail':'';
 const icon=v=>v==='ผ่าน'?'✓':v==='ไม่ผ่าน'?'✕':'⏳';
-function overall(r){const v=checks.map(c=>r[c.col]);if(v.includes('ไม่ผ่าน'))return 'fail';if(v.every(x=>x==='ผ่าน'))return 'pass';return 'wait'}
-const overallText={pass:'ผ่านครบ',fail:'ไม่ผ่าน',wait:'รอตรวจ'};
+/* นับผ่าน 2 ใน 3: AI หัวหน้าทีม บัญชี ผ่าน 2 ฝ่าย = ผ่าน, ไม่ผ่าน 2 ฝ่าย = ไม่ผ่าน (ตรงกับ demoVerdict ใน Apps Script) */
+function overall(r){const v=checks.map(c=>r[c.col]);if(v.filter(x=>x==='ผ่าน').length>=2)return 'pass';if(v.filter(x=>x==='ไม่ผ่าน').length>=2)return 'fail';return 'wait'}
+const overallText={pass:'ผ่าน',fail:'ไม่ผ่าน',wait:'รอตรวจ'};
 const reviewColOf=r=>r.length>18?Number(r[18])||0:(user[2]==='admin'?14:user[2]==='lead'&&r[3]===user[1]?11:0);
 const myTurn=r=>{if(!user||user[2]==='sales')return 0;const c=reviewColOf(r);return c&&r[c]==='รอตรวจ'?c:0};
 const roleName=c=>c===14?'บัญชี':'หัวหน้าทีม';
@@ -49,15 +50,20 @@ const bkkDay=d=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Bangkok'}).forma
 function dayLabel(iso){const t=bkkDay(new Date()),y=bkkDay(new Date(Date.now()-864e5)),[Y,M,D]=String(iso).split('-');const plain=D?Number(D)+' '+months[Number(M)-1]+' '+Y:iso;return iso===t?'วันนี้ · '+plain:iso===y?'เมื่อวาน · '+plain:plain}
 const mapUrl=loc=>'https://maps.google.com/?q='+encodeURIComponent(loc);
 
-const titles={today:'สาธิตวันนี้',all:'สาธิตรวม',new:'ส่งสาธิต',news:'ประชาสัมพันธ์'};
+const titles={today:'สาธิตวันนี้',all:'สาธิตรวม',new:'ส่งสาธิต',settings:'ตั้งค่าขั้นต่ำสาธิต',team:'สาธิตที่ต้องส่ง'};
 async function page(m){
+ if(settingsDirty()&&!confirm('ขั้นต่ำที่แก้ยังไม่ได้บันทึก ต้องการออกจากหน้านี้หรือไม่'))return;
+ tgEdits.clear();
  const gen=++generation;if(m!==mode){$('#query').value='';chip='all'}mode=m;document.body.dataset.page=m;$('#bottomNav').hidden=false;
  $('#pageTitle').textContent=titles[m];
- for(const [k,b] of Object.entries({new:'newBtn',today:'today',all:'all',news:'news'}))$('#'+b).classList.toggle('active',m===k);
- const listPage=m==='today'||m==='all';$('#filter').hidden=!listPage;$('#chips').hidden=true;
+ for(const [k,b] of Object.entries({new:'newBtn',today:'today',all:'all',settings:'settings',team:'teamBtn'}))if($('#'+b))$('#'+b).classList.toggle('active',m===k);
+ const listPage=m==='today'||m==='all';$('#filter').hidden=!listPage&&m!=='settings'&&m!=='team';if($('#goal'))$('#goal').hidden=!listPage;$('#chips').hidden=true;
+ $('#query').placeholder=m==='settings'||m==='team'?'ค้นหาชื่อ รหัส หรือทีม':'ค้นหา ชื่อลูกค้า เบอร์โทร หรือสินค้า';
  f.hidden=m!=='new';const list=$('#list');list.replaceChildren();msg('');window.scrollTo(0,0);
  if(m==='new')return;
- if(m==='news'){msg('กำลังโหลดประกาศ…','loading');try{const news=await api('news');if(gen!==generation)return;msg(news.length?'':'ยังไม่มีประกาศ');for(const [title,body] of news){const a=document.createElement('article');a.className='news';a.innerHTML='<h2>'+esc(title)+'</h2><p>'+esc(body)+'</p>';list.append(a)}}catch(e){if(gen===generation)showError(e)}return}
+ if(m==='settings')return settingsPage(gen);
+ if(m==='team')return teamPage(gen);
+ if(!admin)loadGoal();
  if(!allRows){const saved=cachedList();if(saved)allRows=overlay(saved)}
  if(allRows)showRows();else msg('กำลังโหลดรายการ…','loading');
  await refreshList()
@@ -79,7 +85,7 @@ function updateCard(id){const r=allRows&&allRows.find(x=>x[2]===id),card=[...doc
 function renderChips(){
  const box=$('#chips'),count={all:rows.length,mine:0,wait:0,pass:0,fail:0};
  for(const r of rows){count[overall(r)]++;if(myTurn(r))count.mine++}
- const list=[['all','ทั้งหมด'],['wait','รอตรวจ'],['pass','ผ่านครบ'],['fail','ไม่ผ่าน']];
+ const list=[['all','ทั้งหมด'],['wait','รอตรวจ'],['pass','ผ่าน'],['fail','ไม่ผ่าน']];
  if(user&&user[2]!=='sales')list.unshift(['mine','รอฉันตรวจ']);
  if(!list.some(([k])=>k===chip))chip='all';
  box.innerHTML=list.map(([k,t])=>'<button type="button" data-k="'+k+'" class="'+(k==='mine'?'mine ':'')+(k===chip?'active':'')+'" aria-pressed="'+(k===chip)+'">'+t+'<b>'+count[k]+'</b></button>').join('');
@@ -110,7 +116,7 @@ function detail(r,img){
  box.innerHTML='<img class="hero" alt="ภาพสาธิต"><div class="d-title"><h2>'+esc(r[5])+'</h2><span class="tag t-'+s+'">'+overallText[s]+'</span></div>'
   +'<dl class="facts"><div><dt>สินค้า</dt><dd>'+esc(r[7])+'</dd></div><div><dt>เบอร์โทร</dt><dd><a href="tel:'+encodeURIComponent(r[6])+'">'+esc(r[6])+'</a></dd></div><div><dt>พนักงาน</dt><dd>'+esc(r[4])+' · '+esc(r[3])+'</dd></div><div><dt>วันเวลา</dt><dd>'+esc(dayLabel(r[0]))+' '+esc(String(r[1]||'').slice(0,5))+'</dd></div><div><dt>พิกัด</dt><dd><a target="_blank" rel="noopener" href="'+mapUrl(r[9])+'">เปิดแผนที่</a> <span class="hint">'+esc(r[9])+'</span></dd></div></dl>'
   +'<h3>ผลการตรวจ</h3>'+checks.map(c=>'<div class="verdict '+verdictClass(r[c.col])+'"><div class="vh2"><span>'+c.name+'</span><span>'+icon(r[c.col])+' '+esc(r[c.col]||'รอตรวจ')+'</span></div>'+(r[c.note]?'<p>'+esc(r[c.note])+'</p>':'')+(c.by&&r[c.by]?'<small>'+esc(r[c.by])+'</small>':'')+'</div>').join('');
- const photo=box.querySelector('img');if(img&&img.getAttribute('src'))photo.src=img.src;else loadPhoto(r[2]).then(v=>photo.src='data:image/jpeg;base64,'+v).catch(()=>photo.alt='โหลดภาพไม่สำเร็จ');
+ const photo=box.querySelector('img');photo.title='แตะเพื่อดูรูปเต็ม';photo.onclick=()=>{if(photo.getAttribute('src'))viewPhoto(photo.src)};if(img&&img.getAttribute('src'))photo.src=img.src;else loadPhoto(r[2]).then(v=>photo.src='data:image/jpeg;base64,'+v).catch(()=>photo.alt='โหลดภาพไม่สำเร็จ');
  const c=myTurn(r);
  if(c){const panel=document.createElement('div');panel.className='qr-panel';panel.innerHTML='<p class="qr-who">ตรวจในฐานะ'+roleName(c)+'</p><textarea maxlength="1500" placeholder="ความเห็น (ไม่บังคับ)" aria-label="ความเห็น"></textarea>';const note=panel.querySelector('textarea');panel.append(quickButtons(res=>sendReview(r,res,note.value.trim(),c)));box.append(panel)}
  $('#detail').showModal();$('#detail').scrollTop=0
@@ -180,6 +186,174 @@ async function pumpReviews(){
  if(sent&&!reviews.some(q=>!q.sent)){clearTimeout(syncTimer);syncTimer=setTimeout(()=>{if(!reviews.some(q=>!q.sent))refreshList()},15000)}
 }
 
+
+/* ขั้นต่ำสาธิตต่อพีเรียด
+   - ตั้งค่า (แอดมินสาขา): เลือกสาขา ตั้งวันที่พีเรียดของสาขา และขั้นต่ำรายคน กดบันทึกแล้วจำไว้จนกว่าจะแก้
+   - สาธิตที่ต้องส่ง (หัวหน้าทีม ผู้จัดการ แอดมิน): ยอดของพนักงานในทีม อ่านอย่างเดียว
+   - การ์ดเป้าสาธิต (หน้าพนักงาน): ยอดของตัวเองในพีเรียดนี้
+   ตัวเลขทั้งหมดมาจาก Apps Script (นับผ่าน 2 ใน 3) */
+const tgEdits=new Map();let tgData=null,tgBranch='',tgPer=null;
+const settingsDirty=()=>mode==='settings'&&(tgEdits.size>0||!!tgPer);
+const BRANCH_ORDER=['ZH','TG','APT','SD','NT','JK','LS','OF'];
+const branchRank=b=>{const i=BRANCH_ORDER.indexOf(b);return i<0?99:i};
+function thaiDate(iso){const [Y,M,D]=String(iso).split('-').map(Number);return D?D+' '+months[M-1]+' '+(Y+543):''}
+const periodText=p=>thaiDate(p.from)+' – '+thaiDate(p.to);
+const oldBackend=e=>/คำสั่งไม่ถูกต้อง|ไม่มีสิทธิ์ดูรายการ/.test(e&&e.message||'');
+const backendMsg='ระบบหลังบ้านยังไม่รองรับหน้านี้ กรุณาแจ้งผู้ดูแลระบบให้อัปเดต Apps Script';
+function statsText(s){
+ const t='ส่งแล้ว '+s.done+' · ผ่าน '+s.passed+(s.waiting?' · รอตรวจ '+s.waiting:'');
+ return s.min==null?t:t+' · ต้องส่งเพิ่ม '+s.left
+}
+const stateClass=s=>s.min==null?'':s.passed>=s.min?' ok':' low';
+function filterRows(){
+ const q=$('#query').value.trim().toLowerCase();let shown=0;
+ document.querySelectorAll('#list .tg-branch').forEach(g=>{let n=0;g.querySelectorAll('[data-find]').forEach(r=>{const on=!q||r.dataset.find.includes(q);r.hidden=!on;if(on)n++});g.hidden=!n;shown+=n});
+ if(document.querySelector('#list [data-find]'))msg(shown?'':'ไม่พบพนักงานที่ตรงกับการค้นหา','empty')
+}
+
+/* ---------- ตั้งค่า (แอดมินสาขา) ---------- */
+async function settingsPage(gen){
+ msg('กำลังโหลดรายชื่อพนักงาน…','loading');
+ let data;try{data=await api('targets')}
+ catch(e){if(gen!==generation)return;msg(oldBackend(e)?backendMsg:(e.message||'โหลดไม่สำเร็จ ลองกดรีเฟรชอีกครั้ง'),'error');return}
+ if(gen!==generation)return;msg('');drawSettings(data)
+}
+function drawSettings(data){
+ tgData=data;tgEdits.clear();tgPer=null;
+ const branches=data.branches.slice().sort((a,b)=>branchRank(a)-branchRank(b));
+ let saved='';try{saved=localStorage.getItem(storageKey+':tgBranch:'+owner)||''}catch{}
+ if(!branches.includes(tgBranch))tgBranch=branches.includes(saved)?saved:(branches.find(b=>data.staff.some(s=>s.branch===b))||branches[0]);
+ const list=$('#list');list.replaceChildren();
+ const top=document.createElement('div');top.className='tg-intro';
+ const count=b=>data.staff.filter(s=>s.branch===b).length;
+ top.innerHTML='<div class="tg-period"><b>พีเรียด (ใช้ทุกสาขา)</b><div class="tg-dates"><label>วันเริ่ม<input type="date" name="pfrom"></label><label>วันสิ้นสุด<input type="date" name="pto"></label></div><p class="hint tg-phint"></p><button type="button" class="tg-std" hidden>กลับไปใช้รอบปกติ</button></div>'
+  +'<label class="tg-pick">ขั้นต่ำของสาขา<select aria-label="เลือกสาขา">'+branches.map(b=>'<option value="'+esc(b)+'"'+(b===tgBranch?' selected':'')+'>สาขา '+esc(b)+' ('+count(b)+' คน)</option>').join('')+'</select></label>';
+ const sel=top.querySelector('select');
+ sel.onchange=()=>{if(settingsDirty()&&!confirm('ค่าที่แก้ยังไม่ได้บันทึก ต้องการเปลี่ยนสาขาหรือไม่')){sel.value=tgBranch;return}
+  tgBranch=sel.value;try{localStorage.setItem(storageKey+':tgBranch:'+owner,tgBranch)}catch{}drawSettings(tgData)};
+ list.append(top);
+ const p=data.period||data.periods[tgBranch]||{},pf=top.querySelector('[name=pfrom]'),pt=top.querySelector('[name=pto]'),std=top.querySelector('.tg-std');
+ pf.value=p.savedFrom||p.from||'';pt.value=p.savedTo||p.to||'';pf.dataset.orig=pf.value;pt.dataset.orig=pt.value;
+ top.querySelector('.tg-phint').textContent=p.custom?'ใช้ช่วงที่ตั้งไว้ · นับยอดตั้งแต่ '+periodText(p)
+  :p.savedFrom?'ช่วงที่ตั้งไว้ไม่ครอบคลุมวันนี้ ตอนนี้นับตามรอบปกติ '+periodText(p)
+  :'ยังไม่ได้ตั้งวันที่ ตอนนี้นับตามรอบปกติ (วันที่ 3–16 และ 17–2) คือ '+periodText(p);
+ std.hidden=!p.savedFrom;
+ const perEdit=()=>{tgPer=pf.value===pf.dataset.orig&&pt.value===pt.dataset.orig?null:{from:pf.value,to:pt.value};updateSaveBar()};
+ pf.oninput=pt.oninput=pf.onchange=pt.onchange=perEdit;
+ std.onclick=()=>{pf.value=p.stdFrom;pt.value=p.stdTo;tgPer={from:'',to:''};std.hidden=true;top.querySelector('.tg-phint').textContent='จะกลับไปใช้รอบปกติ '+thaiDate(p.stdFrom)+' – '+thaiDate(p.stdTo)+' เมื่อกดบันทึก';updateSaveBar()};
+ const staff=data.staff.filter(s=>s.branch===tgBranch).sort((a,b)=>a.team.localeCompare(b.team)||a.name.localeCompare(b.name,'th'));
+ const g=document.createElement('section');g.className='tg-branch';
+ g.innerHTML='<h2><span>ขั้นต่ำต่อพีเรียด · สาขา '+esc(tgBranch)+'</span><small>'+staff.length+' คน</small></h2>'
+  +(staff.length?'<div class="tg-fill"><input type="number" inputmode="numeric" min="0" max="999" step="1" placeholder="จำนวน" aria-label="ขั้นต่ำสำหรับทุกคนในสาขา"><button type="button">ใส่ให้ทุกคน</button></div>':'<p class="hint">ไม่พบพนักงานขายในสาขานี้</p>');
+ list.append(g);
+ if(staff.length){const fi=g.querySelector('.tg-fill input');g.querySelector('.tg-fill button').onclick=()=>{const v=fi.value.trim();if(!/^\d{1,3}$/.test(v)){toast('ใส่จำนวนเป็นตัวเลข 0–999 ก่อน');fi.focus();return}
+  g.querySelectorAll('.tg-row:not([hidden]) .tg-in input').forEach(inp=>{inp.value=String(Number(v));markEdit(inp)});toast('ใส่ '+Number(v)+' ให้ทุกคนแล้ว กดบันทึกเพื่อยืนยัน')}}
+ for(const s of staff){
+  const row=document.createElement('div');row.className='tg-row';row.dataset.key=s.key;row.dataset.find=[s.name,s.real,s.code,s.team].join(' ').toLowerCase();
+  const sub=[s.real,s.code?'รหัส '+s.code:'',s.team?'ทีม '+s.team:''].filter(Boolean).join(' · ');
+  row.innerHTML='<div class="tg-who"><strong>'+esc(s.name)+'</strong><small>'+esc(sub)+'</small><span class="tg-prog'+stateClass(s)+'">'+esc(statsText(s))+'</span>'+(s.demoOn?'':'<span class="tg-off">ยังไม่เปิดสิทธิ์ PBD Demo</span>')+'</div>'
+   +'<label class="tg-in"><span class="vh">ขั้นต่ำของ '+esc(s.name)+'</span><input type="number" inputmode="numeric" min="0" max="999" step="1" placeholder="—"><small>ต่อพีเรียด</small></label>';
+  const inp=row.querySelector('input');inp.value=s.min==null?'':String(s.min);inp.dataset.orig=inp.value;inp.oninput=()=>markEdit(inp);
+  g.append(row)
+ }
+ const bar=document.createElement('div');bar.id='tgSave';bar.innerHTML='<span></span><button type="button" class="primary">บันทึกข้อมูล</button>';
+ bar.querySelector('button').onclick=saveSettings;list.append(bar);
+ filterRows();updateSaveBar()
+}
+function markEdit(inp){
+ const key=inp.closest('.tg-row').dataset.key,v=inp.value.trim(),bad=v!==''&&!/^\d{1,3}$/.test(v);
+ inp.closest('.tg-in').classList.toggle('bad',bad);
+ if(v===inp.dataset.orig)tgEdits.delete(key);else tgEdits.set(key,v);
+ inp.closest('.tg-row').classList.toggle('edited',tgEdits.has(key));updateSaveBar()
+}
+function periodProblem(){
+ if(!tgPer||(!tgPer.from&&!tgPer.to))return '';
+ if(!tgPer.from||!tgPer.to)return 'ใส่วันเริ่มและวันสิ้นสุดให้ครบ';
+ if(tgPer.from>tgPer.to)return 'วันเริ่มต้องไม่หลังวันสิ้นสุด';
+ return ''
+}
+function updateSaveBar(){
+ const bar=$('#tgSave');if(!bar)return;
+ const n=tgEdits.size,bad=document.querySelectorAll('.tg-in.bad').length,pp=periodProblem(),parts=[];
+ if(tgPer)parts.push('วันที่พีเรียด (ทุกสาขา)');if(n)parts.push('ขั้นต่ำ '+n+' คน');
+ bar.querySelector('span').textContent=bad?'มีช่องที่ไม่ใช่ตัวเลข '+bad+' ช่อง':pp?pp:parts.length?'แก้ '+parts.join(' และ ')+' ยังไม่ได้บันทึก':'ยังไม่มีการแก้ไข';
+ bar.classList.toggle('dirty',parts.length>0);bar.querySelector('button').disabled=!parts.length||!!bad||!!pp
+}
+async function saveSettings(){
+ const btn=$('#tgSave button'),items=[...tgEdits].map(([key,min])=>({key,min}));if(!items.length&&!tgPer)return;
+ btn.disabled=true;btn.textContent='กำลังบันทึก…';
+ try{const data=await api('setTargets',{items,period:tgPer});drawSettings(data);toast('บันทึกข้อมูลแล้ว')}
+ catch(e){toast('บันทึกไม่สำเร็จ · '+(e.message||'ลองใหม่อีกครั้ง'));btn.textContent='บันทึกข้อมูล';updateSaveBar()}
+}
+window.addEventListener('beforeunload',e=>{if(settingsDirty()){e.preventDefault();e.returnValue=''}});
+
+/* ---------- สาธิตที่ต้องส่ง (หัวหน้าทีม ผู้จัดการ แอดมิน) ---------- */
+async function teamPage(gen){
+ msg('กำลังโหลดยอดของทีม…','loading');
+ let data;try{data=await api('teamTargets')}
+ catch(e){if(gen!==generation)return;msg(oldBackend(e)?backendMsg:(e.message||'โหลดไม่สำเร็จ ลองกดรีเฟรชอีกครั้ง'),'error');return}
+ if(gen!==generation)return;msg('');
+ const list=$('#list');list.replaceChildren();
+ if(!data.staff.length){msg('ไม่พบพนักงานในทีมที่คุณดูแล','empty');return}
+ const staff=data.staff.slice().sort((a,b)=>branchRank(a.branch)-branchRank(b.branch)||a.team.localeCompare(b.team)||a.name.localeCompare(b.name,'th'));
+ const groups=new Map();
+ for(const s of staff){
+  const k=s.branch+'|'+s.team;let g=groups.get(k);
+  if(!g){g=document.createElement('section');g.className='tg-branch';const p=data.periods[s.branch];
+   g.innerHTML='<h2><span>'+(s.team?'ทีม '+esc(s.team):'สาขา '+esc(s.branch))+'</span><small>'+esc(periodText(p))+'</small></h2>';list.append(g);groups.set(k,g)}
+  const card=document.createElement('div');card.className='tm-row';card.dataset.find=[s.name,s.real,s.code,s.team].join(' ').toLowerCase();
+  const pct=s.min?Math.min(100,Math.round(s.passed/s.min*100)):0;
+  const cell=(t,v,c)=>'<div class="'+(c||'')+'"><b>'+esc(v)+'</b><small>'+t+'</small></div>';
+  card.innerHTML='<div class="tm-head"><strong>'+esc(s.name)+'</strong><small>'+esc([s.real,s.code?'รหัส '+s.code:''].filter(Boolean).join(' · '))+'</small></div>'
+   +'<div class="tm-stats">'+cell('ต้องทำ',s.min==null?'—':s.min)+cell('ส่งแล้ว',s.done)+cell('ผ่าน',s.passed,'pass')+cell('ต้องส่งเพิ่ม',s.min==null?'—':s.left,s.min!=null&&s.left>0?'need':'')+'</div>'
+   +(s.min==null?'<p class="hint">ยังไม่ได้ตั้งขั้นต่ำ</p>':'<div class="tm-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+pct+'"><i style="width:'+pct+'%"></i></div>')
+   +(s.waiting||s.failed?'<p class="hint">'+[s.waiting?'รอตรวจ '+s.waiting:'',s.failed?'ไม่ผ่าน '+s.failed:''].filter(Boolean).join(' · ')+(s.perDay?' · ควรส่งวันละ '+s.perDay:'')+'</p>':s.perDay?'<p class="hint">ควรส่งวันละ '+s.perDay+' (เหลือ '+s.daysLeft+' วัน)</p>':'');
+  g.append(card)
+ }
+ for(const g of groups.values())g.querySelector('h2 span').textContent+=' · '+g.querySelectorAll('.tm-row').length+' คน';
+ filterRows()
+}
+
+/* ---------- การ์ดเป้าสาธิต (หน้าพนักงาน) ---------- */
+let goalSeq=0;
+const goalKey=()=>storageKey+':goal:'+owner;
+function drawGoal(d){
+ let box=$('#goal');
+ if(!box){box=document.createElement('div');box.id='goal';$('#list').before(box)}
+ if(!d||d.none||!d.me||!['today','all'].includes(mode)){box.hidden=true;return}
+ const s=d.me,cell=(t,v,c)=>'<div class="'+(c||'')+'"><b>'+esc(v)+'</b><small>'+t+'</small></div>';
+ const pct=s.min?Math.min(100,Math.round(s.passed/s.min*100)):0;
+ let foot;
+ if(s.min==null)foot='ยังไม่ได้ตั้งขั้นต่ำ · วันนี้ส่งแล้ว '+s.today;
+ else if(s.left===0&&s.passed>=s.min)foot='ครบขั้นต่ำแล้ว · วันนี้ส่งแล้ว '+s.today;
+ else if(s.left===0)foot='ส่งครบแล้ว รอผลตรวจ '+s.waiting+' รายการ · วันนี้ส่งแล้ว '+s.today;
+ else foot='ต้องส่งอีกวันละ '+s.perDay+' (เหลือ '+s.daysLeft+' วัน) · วันนี้ส่งแล้ว '+s.today;
+ box.innerHTML='<div class="goal-head"><b>เป้าสาธิตพีเรียดนี้</b><small>'+esc(periodText(d.period))+'</small></div>'
+  +'<div class="tm-stats">'+cell('ต้องส่ง',s.min==null?'—':s.min)+cell('ส่งแล้ว',s.done)+cell('ผ่าน',s.passed,'pass')+cell('ต้องส่งเพิ่ม',s.min==null?'—':s.left,s.min!=null&&s.left>0?'need':'')+'</div>'
+  +(s.min==null?'':'<div class="tm-bar"><i style="width:'+pct+'%"></i></div>')
+  +'<p class="goal-foot">'+esc(foot)+'</p>';
+ box.hidden=false
+}
+async function loadGoal(){
+ if(admin||!owner)return;const seq=++goalSeq;
+ try{drawGoal(JSON.parse(localStorage.getItem(goalKey())||'null'))}catch{}
+ if(!navigator.onLine)return;
+ try{const d=await api('myTarget');if(seq!==goalSeq)return;try{localStorage.setItem(goalKey(),JSON.stringify(d))}catch{}drawGoal(d)}
+ catch(e){if(seq===goalSeq&&oldBackend(e))drawGoal(null)}
+}
+
+/* ---------- ดูรูปเต็ม ---------- */
+function viewPhoto(src){
+ let v=$('#viewer');
+ if(!v){v=document.createElement('div');v.id='viewer';v.setAttribute('role','dialog');v.setAttribute('aria-label','รูปสาธิตขนาดเต็ม');
+  v.innerHTML='<button type="button" class="icon" aria-label="ปิดรูป">✕</button><img alt="รูปสาธิตขนาดเต็ม">';
+  v.onclick=e=>{if(e.target===v||e.target.tagName==='BUTTON')v.hidden=true};
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')v.hidden=true});
+  ($('#detail').open?$('#detail'):document.body).append(v)}
+ const d=$('#detail');if(d.open&&v.parentNode!==d)d.append(v);
+ v.querySelector('img').src=src;v.hidden=false
+}
+
 $('#close').onclick=()=>$('#detail').close();
 $('#detail').addEventListener('click',e=>{if(e.target===$('#detail'))$('#detail').close()});
 
@@ -214,7 +388,7 @@ $('#gps').onclick=()=>{
 function resetForm(){f.reset();$('#preview').hidden=true;$('#preview').removeAttribute('src');$('#drop .empty').hidden=false;$('#drop .change').hidden=true;showPin('');$('#gps').textContent='📍 ปักหมุดตำแหน่งปัจจุบัน';$('#manual').open=false;f.querySelectorAll('.err').forEach(e=>e.textContent='');f.querySelectorAll('.bad').forEach(e=>e.classList.remove('bad'));stepState()}
 async function resize(file){const bitmap=await createImageBitmap(file);let scale=Math.min(1,1280/Math.max(bitmap.width,bitmap.height));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(bitmap.width*scale));c.height=Math.max(1,Math.round(bitmap.height*scale));c.getContext('2d').drawImage(bitmap,0,0,c.width,c.height);bitmap.close();return c.toDataURL('image/jpeg',.8).split(',')[1]}
 
-$('#query').oninput=()=>{if(rows)renderList()};$('#news').onclick=()=>page('news');$('#refresh').onclick=()=>{if(!user)return location.reload();pumpReviews();if(['today','all'].includes(mode))refreshList();else page(mode)};$('#newBtn').onclick=()=>page('new');$('#today').onclick=()=>page('today');$('#all').onclick=()=>page('all');
+$('#query').oninput=()=>{if(mode==='settings'||mode==='team')filterRows();else if(rows)renderList()};if($('#settings'))$('#settings').onclick=()=>page('settings');if($('#teamBtn'))$('#teamBtn').onclick=()=>page('team');$('#refresh').onclick=()=>{if(!user)return location.reload();pumpReviews();if(['today','all'].includes(mode)){refreshList();loadGoal()}else page(mode)};$('#newBtn').onclick=()=>page('new');$('#today').onclick=()=>page('today');$('#all').onclick=()=>page('all');
 
 /* คิวส่งงานออฟไลน์ (IndexedDB) ใช้ชื่อฐานข้อมูลเดิม งานที่ค้างในเครื่องจะส่งต่อได้ */
 const storageKey='pbd-demo:'+new URL('.',location.href).pathname+':'+CONFIG.liffId;
@@ -271,7 +445,9 @@ function applyProfile(data){
  if(owner!==data.owner){allRows=null;photoData.clear();reviewErrors=[]}
  owner=data.owner;user=data.user;loadReviews();$('#staff').textContent=user[0];$('#team').textContent=user[4]||'—';$('#who').textContent=user[0]+' · สาขา '+(user[3]||user[1]);
  f.product.replaceChildren();for(const p of ['',...data.products])f.product.add(new Option(p||'เลือกสินค้า',p));
- $('#app').hidden=false;$('#newBtn').hidden=admin
+ $('#app').hidden=false;$('#newBtn').hidden=admin;
+ if($('#settings'))$('#settings').hidden=!(admin&&user[2]==='admin');
+ if($('#teamBtn'))$('#teamBtn').hidden=!(admin&&(user[2]==='admin'||user[2]==='lead'))
 }
 f.onsubmit=async e=>{
  e.preventDefault();
