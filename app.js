@@ -363,18 +363,21 @@ $('#detail').addEventListener('click',e=>{if(e.target===$('#detail'))$('#detail'
 /* ฟอร์มส่งสาธิต: ตรวจทีละช่องและบอกสิ่งที่ต้องแก้ใต้ช่องนั้น */
 function setErr(name,text){const e=f.querySelector('.err[data-for="'+name+'"]');if(e)e.textContent=text||'';const holder=name==='photo'?$('#drop'):f[name]&&f[name].closest('label');if(holder)holder.classList.toggle('bad',!!text)}
 function cleanPhone(){return f.phone.value.replace(/[\s-]/g,'')}
+/* มือถือ (06 08 09) ต้อง 10 หลัก, เบอร์บ้าน (02-05 07) 9 หลัก · พิกัดต้องอยู่ในประเทศไทย (ตรงกับที่ Apps Script ตรวจ) */
+const PHONE_OK=/^(0[689]\d{8}|0[2-57]\d{7})$/;
+const pinOk=(lat,lng)=>lat>=5&&lat<=21&&lng>=97&&lng<=106;
 function validate(){
  const out=[];
  const name=f.customer.value.trim();if(!name)out.push(['customer','กรุณาใส่ชื่อลูกค้า']);
- const phone=cleanPhone();if(!phone)out.push(['phone','กรุณาใส่เบอร์โทรลูกค้า']);else if(!/^0[0-9]{8,9}$/.test(phone))out.push(['phone','เบอร์โทรต้องเป็นตัวเลข 9–10 หลัก ขึ้นต้นด้วย 0']);
+ const phone=cleanPhone();if(!phone)out.push(['phone','กรุณาใส่เบอร์โทรลูกค้า']);else if(!PHONE_OK.test(phone))out.push(['phone',/^0[689]\d*$/.test(phone)?'เบอร์มือถือต้องมี 10 หลัก ตอนนี้มี '+phone.length+' หลัก':'เบอร์ไม่ถูกต้อง มือถือ 10 หลัก เบอร์บ้าน 9 หลัก']);
  if(!f.product.value)out.push(['product','กรุณาเลือกสินค้าที่สาธิต']);
  if(!f.photo.files[0])out.push(['photo','กรุณาแนบภาพสาธิต']);
  const lat=f.lat.value,lng=f.lng.value;
- if(lat===''||lng==='')out.push(['lat','กรุณาปักหมุดตำแหน่งบ้านลูกค้า']);else if(!(Math.abs(lat)<=90&&Math.abs(lng)<=180))out.push(['lat','พิกัดไม่ถูกต้อง ตรวจละติจูดและลองจิจูดอีกครั้ง']);
+ if(lat===''||lng==='')out.push(['lat','กรุณาปักหมุดตำแหน่งบ้านลูกค้า']);else if(!pinOk(Number(lat),Number(lng)))out.push(['lat','พิกัดอยู่นอกประเทศไทย กรุณาปักหมุดที่บ้านลูกค้า']);
  return out
 }
 function stepState(){
- const done={customer:f.customer.value.trim()&&/^0[0-9]{8,9}$/.test(cleanPhone()),product:!!f.product.value,photo:!!f.photo.files[0],loc:f.lat.value!==''&&f.lng.value!==''};
+ const done={customer:f.customer.value.trim()&&PHONE_OK.test(cleanPhone()),product:!!f.product.value,photo:!!f.photo.files[0],loc:f.lat.value!==''&&f.lng.value!==''&&pinOk(Number(f.lat.value),Number(f.lng.value))};
  for(const s of f.querySelectorAll('.step'))s.classList.toggle('done',!!done[s.dataset.step])
 }
 function showPin(text,warn){const p=$('#gpsState');p.hidden=!text;p.className='gps-state'+(warn?' warn':'');p.innerHTML=text||''}
@@ -421,18 +424,19 @@ async function displayQueue(){
 }
 async function flush(){
  if(!owner||busy||!navigator.onLine)return;
- busy=true;let sent=0;
+ busy=true;let sent=0,dups=0;
  try{
   const jobs=await pending();if(!jobs.length)return;
   if(!onlineSession){await authenticate();if(!onlineSession)return}
   for(const job of jobs){
    if(job.owner!==owner)continue;
    try{const ack=await api('submit',job);
-    if(ack!==job.id)throw Error('ยังไม่ได้รับการยืนยันจากเซิร์ฟเวอร์');
-    await stored('delete',job.id);sent++;syncNote=''
+    const dup=!!(ack&&ack.dup);if((dup?ack.id:ack)!==job.id)throw Error('ยังไม่ได้รับการยืนยันจากเซิร์ฟเวอร์');
+    await stored('delete',job.id);if(dup)dups++;else sent++;syncNote=''
    }catch(e){syncNote='ส่งไม่สำเร็จ จะลองใหม่อัตโนมัติ · '+e.message;if(/LINE|บัญชี/.test(e.message))onlineSession=false}
   }
-  if(sent){toast('ส่งสาธิตสำเร็จ '+sent+' รายการ');if(['all','today'].includes(mode))await page(mode)}
+  if(dups)toast('รูปนี้ของลูกค้าคนนี้ส่งไปแล้ว ระบบไม่บันทึกซ้ำ');
+  if(sent){if(!dups)toast('ส่งสาธิตสำเร็จ '+sent+' รายการ');if(['all','today'].includes(mode))await page(mode)}
  }catch(e){syncNote=e.message}finally{busy=false;await displayQueue().catch(showError)}
 }
 async function authenticate(){
@@ -458,7 +462,7 @@ f.onsubmit=async e=>{
  if(bad.length){for(const [n,t] of bad)setErr(n,t);const first=bad[0][0]==='photo'?$('#drop'):f[bad[0][0]];first.scrollIntoView({behavior:'smooth',block:'center'});if(first.focus&&bad[0][0]!=='photo'&&bad[0][0]!=='lat')first.focus({preventScroll:true});toast('ยังกรอกไม่ครบ '+bad.length+' จุด');return}
  const btn=f.querySelector('.primary');btn.disabled=true;btn.textContent='กำลังบันทึก…';
  try{
- const job={id,owner,capturedAt:Date.now(),name:f.customer.value.trim(),phone:cleanPhone(),product:f.product.value,loc:[Number(f.lat.value),Number(f.lng.value)],photo:await resize(f.photo.files[0])};
+ const job={v:2,id,owner,capturedAt:Date.now(),name:f.customer.value.trim(),phone:cleanPhone(),product:f.product.value,loc:[Number(f.lat.value),Number(f.lng.value)],photo:await resize(f.photo.files[0])};
  await stored('put',job);id=crypto.randomUUID();resetForm();syncNote='';msg('');window.scrollTo(0,0);
  toast(navigator.onLine?'บันทึกแล้ว กำลังส่ง…':'บันทึกในเครื่องแล้ว จะส่งเมื่อมีอินเทอร์เน็ต');await displayQueue();await flush()
  }catch(e){msg('บันทึกรายการไม่สำเร็จ · '+e.message,'error')}finally{btn.disabled=false;btn.textContent='ส่งรายการสาธิต'}
