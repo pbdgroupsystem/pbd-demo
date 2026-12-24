@@ -363,9 +363,10 @@ $('#detail').addEventListener('click',e=>{if(e.target===$('#detail'))$('#detail'
 /* ฟอร์มส่งสาธิต: ตรวจทีละช่องและบอกสิ่งที่ต้องแก้ใต้ช่องนั้น */
 function setErr(name,text){const e=f.querySelector('.err[data-for="'+name+'"]');if(e)e.textContent=text||'';const holder=name==='photo'?$('#drop'):f[name]&&f[name].closest('label');if(holder)holder.classList.toggle('bad',!!text)}
 function cleanPhone(){return f.phone.value.replace(/[\s-]/g,'')}
-/* มือถือ (06 08 09) ต้อง 10 หลัก, เบอร์บ้าน (02-05 07) 9 หลัก · พิกัดต้องอยู่ในประเทศไทย (ตรงกับที่ Apps Script ตรวจ) */
+/* มือถือ (06 08 09) ต้อง 10 หลัก, เบอร์บ้าน (02-05 07) 9 หลัก · พิกัดต้องอยู่ในประเทศไทย หรือ 0, 0 เมื่อไม่มีสัญญาณ (ตรงกับที่ Apps Script ตรวจ) */
 const PHONE_OK=/^(0[689]\d{8}|0[2-57]\d{7})$/;
-const pinOk=(lat,lng)=>lat>=5&&lat<=21&&lng>=97&&lng<=106;
+const noPin=(lat,lng)=>lat===0&&lng===0;
+const pinOk=(lat,lng)=>noPin(lat,lng)||lat>=5&&lat<=21&&lng>=97&&lng<=106;
 function validate(){
  const out=[];
  const name=f.customer.value.trim();if(!name)out.push(['customer','กรุณาใส่ชื่อลูกค้า']);
@@ -373,7 +374,7 @@ function validate(){
  if(!f.product.value)out.push(['product','กรุณาเลือกสินค้าที่สาธิต']);
  if(!f.photo.files[0])out.push(['photo','กรุณาแนบภาพสาธิต']);
  const lat=f.lat.value,lng=f.lng.value;
- if(lat===''||lng==='')out.push(['lat','กรุณาปักหมุดตำแหน่งบ้านลูกค้า']);else if(!pinOk(Number(lat),Number(lng)))out.push(['lat','พิกัดอยู่นอกประเทศไทย กรุณาปักหมุดที่บ้านลูกค้า']);
+ if(lat===''||lng==='')out.push(['lat','กรุณาปักหมุดตำแหน่งบ้านลูกค้า']);else if(!pinOk(Number(lat),Number(lng)))out.push(['lat','พิกัดอยู่นอกประเทศไทย กรุณาปักหมุดใหม่ ถ้าไม่มีสัญญาณให้ใส่ 0 ทั้งสองช่อง']);
  return out
 }
 function stepState(){
@@ -381,7 +382,7 @@ function stepState(){
  for(const s of f.querySelectorAll('.step'))s.classList.toggle('done',!!done[s.dataset.step])
 }
 function showPin(text,warn){const p=$('#gpsState');p.hidden=!text;p.className='gps-state'+(warn?' warn':'');p.innerHTML=text||''}
-function pinned(){if(f.lat.value!==''&&f.lng.value!=='')showPin('✓ ปักหมุดแล้ว '+esc(Number(f.lat.value).toFixed(5)+', '+Number(f.lng.value).toFixed(5))+' · <a target="_blank" rel="noopener" href="'+mapUrl(f.lat.value+','+f.lng.value)+'">ดูบนแผนที่</a>');else showPin('')}
+function pinned(){if(f.lat.value!==''&&f.lng.value!==''&&noPin(Number(f.lat.value),Number(f.lng.value)))showPin('ไม่มีสัญญาณ ส่งแบบไม่มีพิกัดได้');else if(f.lat.value!==''&&f.lng.value!=='')showPin('✓ ปักหมุดแล้ว '+esc(Number(f.lat.value).toFixed(5)+', '+Number(f.lng.value).toFixed(5))+' · <a target="_blank" rel="noopener" href="'+mapUrl(f.lat.value+','+f.lng.value)+'">ดูบนแผนที่</a>');else showPin('')}
 f.addEventListener('input',e=>{if(e.target.name)setErr(e.target.name==='lng'?'lat':e.target.name,'');if(e.target.name==='lat'||e.target.name==='lng')pinned();stepState()});
 f.addEventListener('change',stepState);
 f.photo.addEventListener('change',()=>{const file=f.photo.files[0],img=$('#preview');setErr('photo','');if(img.src)URL.revokeObjectURL(img.src);if(file){img.src=URL.createObjectURL(file);img.hidden=false}else{img.removeAttribute('src');img.hidden=true}$('#drop .empty').hidden=!!file;$('#drop .change').hidden=!file});
@@ -389,7 +390,7 @@ $('#gps').onclick=()=>{
  const b=$('#gps');if(!navigator.geolocation){showPin('เครื่องนี้อ่านตำแหน่งไม่ได้ กรุณากรอกพิกัดเอง',true);$('#manual').open=true;return}
  b.disabled=true;b.textContent='กำลังหาตำแหน่ง…';
  navigator.geolocation.getCurrentPosition(p=>{f.lat.value=p.coords.latitude;f.lng.value=p.coords.longitude;setErr('lat','');pinned();const acc=Math.round(p.coords.accuracy||0);if(acc)$('#gpsState').append(' (แม่นยำ ±'+acc+' ม.)');b.disabled=false;b.textContent='📍 ปักหมุดใหม่';stepState()},
-  ()=>{showPin('อ่านตำแหน่งไม่ได้ กรุณาอนุญาตให้ LINE ใช้ตำแหน่ง แล้วกดอีกครั้ง หรือกรอกพิกัดเอง',true);$('#manual').open=true;b.disabled=false;b.textContent='📍 ปักหมุดตำแหน่งปัจจุบัน'},{enableHighAccuracy:true,timeout:15000})
+  ()=>{showPin('อ่านตำแหน่งไม่ได้ กรุณาอนุญาตให้ LINE ใช้ตำแหน่ง แล้วกดอีกครั้ง ถ้าไม่มีสัญญาณให้ใส่ 0 ทั้งสองช่อง',true);$('#manual').open=true;b.disabled=false;b.textContent='📍 ปักหมุดตำแหน่งปัจจุบัน'},{enableHighAccuracy:true,timeout:15000})
 };
 function resetForm(){f.reset();$('#preview').hidden=true;$('#preview').removeAttribute('src');$('#drop .empty').hidden=false;$('#drop .change').hidden=true;showPin('');$('#gps').textContent='📍 ปักหมุดตำแหน่งปัจจุบัน';$('#manual').open=false;f.querySelectorAll('.err').forEach(e=>e.textContent='');f.querySelectorAll('.bad').forEach(e=>e.classList.remove('bad'));stepState()}
 async function resize(file){const bitmap=await createImageBitmap(file);let scale=Math.min(1,1280/Math.max(bitmap.width,bitmap.height));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(bitmap.width*scale));c.height=Math.max(1,Math.round(bitmap.height*scale));c.getContext('2d').drawImage(bitmap,0,0,c.width,c.height);bitmap.close();return c.toDataURL('image/jpeg',.8).split(',')[1]}
