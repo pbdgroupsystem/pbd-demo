@@ -28,9 +28,17 @@ async function photoPut(k,v){
  const db=await photoStore(),tx=db.transaction('p','readwrite'),st=tx.objectStore('p');st.put({k,v,at:Date.now()});
  const n=st.count();n.onsuccess=()=>{let extra=n.result-PHOTO_MAX;if(extra<=0)return;st.index('at').openCursor().onsuccess=e=>{const c=e.target.result;if(c&&extra-->0){c.delete();c.continue()}}}
 }
+/* โหลดรูปพร้อมกันไม่เกิน PHOTO_SLOTS รูป (Apps Script รับได้ราว 30 คำขอพร้อมกันทั้งระบบ) รูปที่ขอล่าสุดได้ก่อน
+   ถ้าเครือข่ายมีปัญหาหรือเกิน 45 วินาที ลองใหม่เองอีก 2 ครั้ง */
+const PHOTO_SLOTS=4,PHOTO_RETRY=[1500,5000],photoQueue=[];let photoBusy=0;
+const pause=ms=>new Promise(ok=>setTimeout(ok,ms));
+function photoPump(){while(photoBusy<PHOTO_SLOTS&&photoQueue.length){const job=photoQueue.pop();photoBusy++;let timer;Promise.race([api('photo',{id:job.id}),new Promise((_,no)=>{timer=setTimeout(()=>no(Error('timeout')),45000)})]).then(job.ok,job.no).finally(()=>{clearTimeout(timer);photoBusy--;photoPump()})}}
+const photoSlot=id=>new Promise((ok,no)=>{photoQueue.push({id,ok,no});photoPump()});
+async function photoFetch(id){for(let n=0;;n++){try{return await photoSlot(id)}catch(e){if(n>=PHOTO_RETRY.length||!netError(e))throw e;await pause(PHOTO_RETRY[n]+Math.random()*1000)}}}
 function loadPhoto(id){
  const k=owner+':'+id;if(photoData.has(k))return Promise.resolve(photoData.get(k));
- if(!photoWait.has(k))photoWait.set(k,(async()=>{let v=await photoGet(k).catch(()=>undefined);if(!v){v=await api('photo',{id});photoPut(k,v).catch(()=>{})}photoData.set(k,v);return v})().finally(()=>photoWait.delete(k)));
+ const at=photoQueue.findIndex(j=>j.id===id);if(at>=0)photoQueue.push(photoQueue.splice(at,1)[0]);
+ if(!photoWait.has(k))photoWait.set(k,(async()=>{let v=await photoGet(k).catch(()=>undefined);if(!v){v=await photoFetch(id);photoPut(k,v).catch(()=>{})}photoData.set(k,v);return v})().finally(()=>photoWait.delete(k)));
  return photoWait.get(k)
 }
 function showPhoto(img,id){const v=photoData.get(owner+':'+id);if(v)img.src='data:image/jpeg;base64,'+v;else{img.dataset.id=id;observer.observe(img)}}
