@@ -61,7 +61,7 @@ const mapUrl=loc=>'https://maps.google.com/?q='+encodeURIComponent(loc);
 const titles={today:'สาธิตวันนี้',all:'สาธิตรวม',new:'ส่งสาธิต',settings:'ตั้งค่าขั้นต่ำสาธิต',team:'สาธิตที่ต้องส่ง'};
 async function page(m){
  if(settingsDirty()&&!confirm('ขั้นต่ำที่แก้ยังไม่ได้บันทึก ต้องการออกจากหน้านี้หรือไม่'))return;
- tgEdits.clear();
+ tgEdits.clear();dropKept();
  const gen=++generation;if(m!==mode){$('#query').value='';chip='all'}mode=m;document.body.dataset.page=m;$('#bottomNav').hidden=false;
  $('#pageTitle').textContent=titles[m];
  for(const [k,b] of Object.entries({new:'newBtn',today:'today',all:'all',settings:'settings',team:'teamBtn'}))if($('#'+b))$('#'+b).classList.toggle('active',m===k);
@@ -76,20 +76,51 @@ async function page(m){
  if(allRows)showRows();else msg('กำลังโหลดรายการ…','loading');
  await refreshList()
 }
-function showRows(){if(!allRows||!['today','all'].includes(mode))return;if(document.querySelector('.qr .confirm')){clearTimeout(showRows.t);showRows.t=setTimeout(showRows,3500);return}const today=bkkDay(new Date());rows=mode==='today'?allRows.filter(r=>r[0]===today):allRows;msg('');renderList()}
+function showRows(){
+ if(!allRows||!['today','all'].includes(mode))return;
+ const today=bkkDay(new Date());rows=mode==='today'?allRows.filter(r=>r[0]===today):allRows;msg('');
+ /* รายการใหม่ที่เข้ามาข้างบนต้องไม่ดันการ์ดที่กำลังตรวจให้เลื่อนไปใต้นิ้ว */
+ const cards=()=>[...document.querySelectorAll('.record')],edge=$('header').getBoundingClientRect().bottom;
+ if(cards().length)holdTaps();
+ const at=window.scrollY>4&&cards().find(c=>c.getBoundingClientRect().bottom>edge),y=at&&at.getBoundingClientRect().top;
+ renderList();
+ const same=at&&cards().find(c=>c.dataset.id===at.dataset.id);if(same)window.scrollBy(0,same.getBoundingClientRect().top-y)
+}
 /* ดึงรายการใหม่จากชีตเบื้องหลัง แสดงใหม่เฉพาะเมื่อข้อมูลเปลี่ยน */
 async function refreshList(){
  const seq=++listSeq,btn=$('#refresh');btn.classList.add('spin');
  try{const data=await api('list');if(seq<listApplied)return;listApplied=seq;
-  saveList(data);pruneReviews(data);const before=JSON.stringify(allRows);allRows=overlay(data);
-  if(JSON.stringify(allRows)!==before)showRows()
+  saveList(data);pruneReviews(data);const fresh=overlay(data);
+  if(JSON.stringify(fresh)!==JSON.stringify(allRows)){allRows=fresh;showRows()}
  }catch(e){if(!allRows){if(['today','all'].includes(mode))showError(e)}else toast('อัปเดตรายการไม่สำเร็จ กำลังแสดงข้อมูลล่าสุดที่มี')}
  finally{if(seq===listSeq)btn.classList.remove('spin')}
 }
 const observer=new IntersectionObserver(entries=>entries.forEach(async entry=>{if(!entry.isIntersecting)return;const img=entry.target;observer.unobserve(img);try{img.src='data:image/jpeg;base64,'+await loadPhoto(img.dataset.id)}catch{img.alt='โหลดภาพไม่สำเร็จ'}}),{rootMargin:'200px'});
-const checksHtml=r=>checks.map(c=>{const wait=sending(r,c.col);return '<span class="ck '+verdictClass(r[c.col])+(wait?' sending':'')+'">'+icon(r[c.col])+' '+c.name+(wait?' · กำลังส่ง':'')+'</span>'}).join('');
-/* อัปเดตเฉพาะแถบผลตรวจของการ์ดเดียว ไม่วาดรายการใหม่ ปุ่มที่ผู้ตรวจกำลังแตะยืนยันจะไม่หาย */
-function updateCard(id){const r=allRows&&allRows.find(x=>x[2]===id),card=[...document.querySelectorAll('.record')].find(x=>x.dataset.id===id);if(r&&card)card.querySelector('.checks').innerHTML=checksHtml(r)}
+const checksHtml=r=>checks.map(c=>{const wait=sending(r,c.col);return '<span class="ck '+verdictClass(r[c.col])+(wait?' sending':'')+'">'+icon(r[c.col])+' '+c.name+'</span>'}).join('');
+/* อัปเดตเฉพาะการ์ดเดียว ไม่วาดรายการใหม่ การ์ดอื่นจึงไม่ขยับ */
+function updateCard(id){
+ const r=allRows&&allRows.find(x=>x[2]===id),card=[...document.querySelectorAll('.record')].find(x=>x.dataset.id===id);if(!r||!card)return;
+ const s=overall(r),tag=card.querySelector('.tag');card.className='record s-'+s;tag.className='tag t-'+s;tag.textContent=overallText[s];
+ card.querySelector('.checks').innerHTML=checksHtml(r);drawReview(card,r)
+}
+/* ปุ่มตรวจบนการ์ด: แตะครั้งเดียว แล้วเปลี่ยนเป็นแถบผลที่มีปุ่ม "เลิกทำ" ในที่เดิม
+   kept = การ์ดที่เพิ่งตรวจ ให้อยู่ที่เดิมในตัวกรองจนกว่าจะแตะตัวกรอง เปลี่ยนหน้า หรือกดรีเฟรช */
+const kept=new Map(),tapsAfter=new Map();
+/* กันแตะเบิ้ล: หลังปุ่มเปลี่ยน พักการ์ดใบนั้นครึ่งวินาที · หลังวาดรายการใหม่ พักทุกใบ (id ว่าง) */
+const holdTaps=(id='')=>tapsAfter.set(id,performance.now()+500),tapsHeld=id=>['',id].some(k=>performance.now()<(tapsAfter.get(k)||0));
+function dropKept(){for(const [id,col] of kept)if(!reviews.some(q=>q.id===id&&q.col===col&&q.hold))kept.delete(id)}
+function drawReview(card,r){
+ const old=card.querySelector('.qr-card'),c=myTurn(r),col=c||kept.get(r[2]);if(old)old.remove();if(!col)return;
+ const box=document.createElement('div');box.className='qr-card';
+ if(c)box.append(quickButtons(r[2],res=>sendReview(r,res,'',c)));
+ else{
+  const v=r[col],held=reviews.some(q=>q.id===r[2]&&q.col===col&&q.hold),line=document.createElement('div');line.className='qr-done '+verdictClass(v);
+  line.innerHTML='<b role="status">'+icon(v)+' คุณให้'+esc(v)+(held?'':sending(r,col)?' · กำลังส่ง':' · ส่งแล้ว')+'</b>';
+  if(held){const b=document.createElement('button');b.type='button';b.textContent='↩ เลิกทำ';b.onclick=()=>{if(!tapsHeld(r[2]))undoReview(r[2],col)};line.append(b)}
+  box.append(line)
+ }
+ card.append(box)
+}
 function renderChips(){
  const box=$('#chips'),count={all:rows.length,mine:0,wait:0,pass:0,fail:0};
  for(const r of rows){count[overall(r)]++;if(myTurn(r))count.mine++}
@@ -98,12 +129,12 @@ function renderChips(){
  if(!list.some(([k])=>k===chip))chip='all';
  box.innerHTML=list.map(([k,t])=>'<button type="button" data-k="'+k+'" class="'+(k==='mine'?'mine ':'')+(k===chip?'active':'')+'" aria-pressed="'+(k===chip)+'">'+t+'<b>'+count[k]+'</b></button>').join('');
  box.hidden=!rows.length;
- box.querySelectorAll('button').forEach(b=>b.onclick=()=>{chip=b.dataset.k;renderList()});
+ box.querySelectorAll('button').forEach(b=>b.onclick=()=>{chip=b.dataset.k;dropKept();renderList()});
 }
 function renderList(){
  renderChips();const list=$('#list');list.replaceChildren();
  const q=$('#query').value.trim().toLowerCase();
- const shown=rows.filter(r=>(chip==='all'||(chip==='mine'?myTurn(r):overall(r)===chip))&&(!q||[r[5],r[6],r[7],r[4]].join(' ').toLowerCase().includes(q)));
+ const shown=rows.filter(r=>(chip==='all'||(chip==='mine'?myTurn(r):overall(r)===chip)||kept.has(r[2]))&&(!q||[r[5],r[6],r[7],r[4]].join(' ').toLowerCase().includes(q)));
  if(!rows.length){const s=$('#status');msg(mode==='today'?'ยังไม่มีรายการสาธิตวันนี้':'ยังไม่มีรายการสาธิต','empty');if(!admin){const b=document.createElement('button');b.type='button';b.textContent='＋ ส่งสาธิต';b.onclick=()=>page('new');s.append(b)}return}
  msg(shown.length?'':'ไม่พบรายการที่ตรงกับการค้นหา','empty');
  const groups=new Map(),seesStaff=user&&user[2]!=='sales';
@@ -114,7 +145,7 @@ function renderList(){
    +'<div class="checks">'+checksHtml(r)+'</div>'
    +'<div class="acts"><a href="tel:'+encodeURIComponent(r[6])+'">☎ โทร</a><a target="_blank" rel="noopener" href="'+mapUrl(r[9])+'">📍 แผนที่</a></div>';
   const img=card.querySelector('img');showPhoto(img,r[2]);card.querySelector('.entry').onclick=()=>detail(r,img);
-  const c=myTurn(r);if(c&&admin){const box=document.createElement('div');box.className='qr-card';box.innerHTML='<p class="qr-who">ตรวจในฐานะ'+roleName(c)+' · แตะ 2 ครั้งเพื่อยืนยัน</p>';box.append(quickButtons(res=>sendReview(r,res,'',c),{confirm:true}));card.append(box)}
+  drawReview(card,r);
   g.append(card)
  }
  for(const g of groups.values())g.querySelector('small').textContent=g.querySelectorAll('.record').length+' รายการ'
@@ -126,22 +157,20 @@ function detail(r,img){
   +'<h3>ผลการตรวจ</h3>'+checks.map(c=>'<div class="verdict '+verdictClass(r[c.col])+'"><div class="vh2"><span>'+c.name+'</span><span>'+icon(r[c.col])+' '+esc(r[c.col]||'รอตรวจ')+'</span></div>'+(r[c.note]?'<p>'+esc(r[c.note])+'</p>':'')+(c.by&&r[c.by]?'<small>'+esc(r[c.by])+'</small>':'')+'</div>').join('');
  const photo=box.querySelector('img');photo.title='แตะเพื่อดูรูปเต็ม';photo.onclick=()=>{if(photo.getAttribute('src'))viewPhoto(photo.src)};if(img&&img.getAttribute('src'))photo.src=img.src;else loadPhoto(r[2]).then(v=>photo.src='data:image/jpeg;base64,'+v).catch(()=>photo.alt='โหลดภาพไม่สำเร็จ');
  const c=myTurn(r);
- if(c){const panel=document.createElement('div');panel.className='qr-panel';panel.innerHTML='<p class="qr-who">ตรวจในฐานะ'+roleName(c)+'</p><textarea maxlength="1500" placeholder="ความเห็น (ไม่บังคับ)" aria-label="ความเห็น"></textarea>';const note=panel.querySelector('textarea');panel.append(quickButtons(res=>sendReview(r,res,note.value.trim(),c)));box.append(panel)}
+ if(c){const panel=document.createElement('div');panel.className='qr-panel';panel.innerHTML='<p class="qr-who">ตรวจในฐานะ'+roleName(c)+'</p><textarea maxlength="1500" placeholder="ความเห็น (ไม่บังคับ)" aria-label="ความเห็น"></textarea>';const note=panel.querySelector('textarea');panel.append(quickButtons(r[2],res=>sendReview(r,res,note.value.trim(),c)));box.append(panel)}
  $('#detail').showModal();$('#detail').scrollTop=0
 }
-function quickButtons(onPick,{confirm}={}){
+function quickButtons(id,onPick){
  const wrap=document.createElement('div');wrap.className='qr';
  wrap.innerHTML='<button type="button" class="pass">✓ ผ่าน</button><button type="button" class="fail">✕ ไม่ผ่าน</button>';
- const btns=[...wrap.querySelectorAll('button')],label=b=>b.classList.contains('pass')?'✓ ผ่าน':'✕ ไม่ผ่าน';let timer;
- btns.forEach(b=>b.onclick=e=>{e.stopPropagation();const result=b.classList.contains('pass')?'ผ่าน':'ไม่ผ่าน';
-  if(confirm&&!b.classList.contains('confirm')){btns.forEach(x=>{x.classList.remove('confirm');x.textContent=label(x)});b.classList.add('confirm');b.textContent='แตะอีกครั้งเพื่อยืนยัน';clearTimeout(timer);timer=setTimeout(()=>{b.classList.remove('confirm');b.textContent=label(b)},3000);return}
-  clearTimeout(timer);onPick(result,btns)});
+ wrap.querySelectorAll('button').forEach(b=>b.onclick=()=>{if(!tapsHeld(id))onPick(b.classList.contains('pass')?'ผ่าน':'ไม่ผ่าน')});
  return wrap
 }
-/* ผลตรวจ: ขึ้นบนจอทันที แล้วส่งไป Apps Script เบื้องหลังทีละรายการตามลำดับที่กด
+/* ผลตรวจ: ขึ้นบนจอทันที รอ 5 วินาทีเผื่อกดเลิกทำ แล้วส่งไป Apps Script เบื้องหลังทีละรายการตามลำดับที่กด
+   (q.hold = เวลาที่หมดช่วงเลิกทำ, 0 = ส่งได้ · ถ้าสลับไปแอปอื่นหรือปิดแอป ถือว่ายืนยันแล้ว ส่งเลย)
    คิวเก็บในเครื่อง (localStorage) ถ้าเน็ตหลุดหรือปิดแอป จะส่งต่อเมื่อกลับมาออนไลน์หรือเปิดแอปครั้งหน้า
    ถ้าเซิร์ฟเวอร์ไม่รับ จะดึงรายการใหม่มาเทียบ ถ้าในชีตบันทึกผลเดียวกันไว้แล้วถือว่าสำเร็จ ไม่อย่างนั้นคืนสถานะและแจ้งผู้ตรวจ */
-let reviews=[],reviewErrors=[],pumping=false,retryTimer,syncTimer;
+const UNDO_MS=5000;let reviews=[],reviewErrors=[],pumping=false,retryTimer,syncTimer,holdTimer;
 const reviewKey=()=>storageKey+':reviews:'+owner;
 function saveReviews(){try{localStorage.setItem(reviewKey(),JSON.stringify(reviews))}catch{}}
 function loadReviews(){try{reviews=JSON.parse(localStorage.getItem(reviewKey())||'[]')}catch{reviews=[]}}
@@ -156,29 +185,43 @@ function pruneReviews(data){
 }
 function sendReview(r,result,note,col){
  const d=$('#detail');if(d.open)d.close();
- const q={id:r[2],col,result,note:note||'',by:user[0],name:r[5],at:Date.now(),tries:0};
+ const q={id:r[2],col,result,note:note||'',by:user[0],name:r[5],at:Date.now(),tries:0,hold:Date.now()+UNDO_MS,prev:[r[col-1],r[col],r[col+1]]};
  reviews=reviews.filter(x=>!(x.id===q.id&&x.col===col));reviews.push(q);saveReviews();
- applyReview(r,q);renderList();toast('บันทึก "'+result+'" แล้ว');reviewBar();
+ applyReview(r,q);kept.set(q.id,col);holdTaps(q.id);updateCard(q.id);renderChips();reviewBar();
  clearTimeout(syncTimer);pumpReviews()
+}
+function undoReview(id,col){
+ const q=reviews.find(x=>x.id===id&&x.col===col);if(!q||!q.hold){toast('ส่งผลตรวจไปแล้ว เลิกทำไม่ได้');return}
+ reviews=reviews.filter(x=>x!==q);saveReviews();kept.delete(id);
+ const r=allRows&&allRows.find(x=>x[2]===id);if(r&&r[col]===q.result&&r[col-1]===q.by)[r[col-1],r[col],r[col+1]]=q.prev;
+ holdTaps(id);updateCard(id);renderChips();reviewBar()
+}
+/* ปล่อยรายการที่หมดช่วงเลิกทำแล้วเข้าคิวส่ง และตั้งเวลารอบถัดไป */
+function releaseHolds(all){
+ let next=Infinity,freed=false;const now=Date.now();
+ for(const q of reviews)if(q.hold){if(all||q.hold<=now||q.hold>now+UNDO_MS){q.hold=0;freed=true;updateCard(q.id)}else next=Math.min(next,q.hold)}
+ if(freed)saveReviews();clearTimeout(holdTimer);if(next<Infinity)holdTimer=setTimeout(pumpReviews,next-now+20)
 }
 function reviewBar(){
  let bar=$('#reviewbar');if(!bar){bar=document.createElement('div');bar.id='reviewbar';bar.setAttribute('role','status');$('#list').before(bar)}
  const n=reviews.filter(q=>!q.sent).length;bar.replaceChildren();
- if(n){const b=document.createElement('b');b.textContent=navigator.onLine?'⏳ กำลังส่งผลตรวจ '+n+' รายการ':'📵 ไม่มีอินเทอร์เน็ต ผลตรวจ '+n+' รายการรอส่ง';const t=document.createElement('div');t.textContent=navigator.onLine?'ตรวจรายการต่อไปได้เลย ระบบส่งให้เอง กรุณาอย่าเพิ่งปิดแอปจนข้อความนี้หายไป':'ระบบจะส่งให้เองเมื่อกลับมาออนไลน์ กรุณาอย่าเพิ่งปิดแอป';bar.append(b,t)}
+ if(n){const b=document.createElement('b');b.textContent=navigator.onLine?'⏳ กำลังส่ง '+n+' รายการ อย่าเพิ่งปิดแอป':'📵 ไม่มีอินเทอร์เน็ต '+n+' รายการจะส่งเองเมื่อออนไลน์';bar.append(b)}
  for(const [i,e] of reviewErrors.entries()){const line=document.createElement('div');line.className='rb-err';line.textContent='✕ ส่งผล "'+e.result+'" ของ '+e.name+' ไม่สำเร็จ · '+e.msg+' · รายการนี้กลับเป็นรอตรวจแล้ว กรุณาตรวจใหม่';const x=document.createElement('button');x.type='button';x.textContent='ปิด';x.onclick=()=>{reviewErrors.splice(i,1);reviewBar()};line.append(x);bar.append(line)}
- bar.hidden=!n&&!reviewErrors.length
+ bar.hidden=!n&&!reviewErrors.length;document.body.classList.toggle('has-bar',!bar.hidden)
 }
 /* เน็ตหลุด = ลองใหม่ไปเรื่อย ๆ, ต้องยืนยันตัวตน LINE ใหม่ = ลองใหม่ 3 ครั้งแล้วถือว่าไม่สำเร็จ */
 const netError=e=>e instanceof TypeError||e instanceof SyntaxError||/timeout|Failed to fetch|Load failed|network/i.test(e&&e.message||'');
 const authError=e=>/LINE|บัญชี|token/i.test(e&&e.message||'');
 const retryable=(e,q)=>netError(e)||(authError(e)&&q.tries<3);
+const ready=q=>!q.sent&&!q.hold;
 async function pumpReviews(){
- if(pumping||!owner)return;
+ if(!owner)return;releaseHolds();if(pumping)return;
  if(!navigator.onLine){reviewBar();return}
  pumping=true;let sent=0;
  try{
-  if(reviews.some(q=>!q.sent)&&!onlineSession){await authenticate();if(!onlineSession)return}
-  for(let q;(q=reviews.find(x=>!x.sent));){
+  if(!reviews.some(ready))return;
+  if(!onlineSession){await authenticate();if(!onlineSession)return}
+  for(let q;(q=reviews.find(ready));){
    try{await api('review',{id:q.id,result:q.result,note:q.note});q.sent=true;q.sentAt=Date.now();sent++}
    catch(e){
     if(retryable(e,q)){q.tries++;saveReviews();if(authError(e))onlineSession=false;clearTimeout(retryTimer);retryTimer=setTimeout(pumpReviews,Math.min(60,5*q.tries)*1000);break}
@@ -403,7 +446,7 @@ $('#gps').onclick=()=>{
 function resetForm(){f.reset();$('#preview').hidden=true;$('#preview').removeAttribute('src');$('#drop .empty').hidden=false;$('#drop .change').hidden=true;showPin('');$('#gps').textContent='📍 ปักหมุดตำแหน่งปัจจุบัน';$('#manual').open=false;f.querySelectorAll('.err').forEach(e=>e.textContent='');f.querySelectorAll('.bad').forEach(e=>e.classList.remove('bad'));stepState()}
 async function resize(file){const bitmap=await createImageBitmap(file);let scale=Math.min(1,1280/Math.max(bitmap.width,bitmap.height));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(bitmap.width*scale));c.height=Math.max(1,Math.round(bitmap.height*scale));c.getContext('2d').drawImage(bitmap,0,0,c.width,c.height);bitmap.close();return c.toDataURL('image/jpeg',.8).split(',')[1]}
 
-$('#query').oninput=()=>{if(mode==='settings'||mode==='team')filterRows();else if(rows)renderList()};if($('#settings'))$('#settings').onclick=()=>page('settings');if($('#teamBtn'))$('#teamBtn').onclick=()=>page('team');$('#refresh').onclick=()=>{if(!user)return location.reload();pumpReviews();if(['today','all'].includes(mode)){refreshList();loadGoal()}else page(mode)};$('#newBtn').onclick=()=>page('new');$('#today').onclick=()=>page('today');$('#all').onclick=()=>page('all');
+$('#query').oninput=()=>{if(mode==='settings'||mode==='team')filterRows();else if(rows)renderList()};if($('#settings'))$('#settings').onclick=()=>page('settings');if($('#teamBtn'))$('#teamBtn').onclick=()=>page('team');$('#refresh').onclick=()=>{if(!user)return location.reload();pumpReviews();if(['today','all'].includes(mode)){dropKept();if(allRows)renderList();refreshList();loadGoal()}else page(mode)};$('#newBtn').onclick=()=>page('new');$('#today').onclick=()=>page('today');$('#all').onclick=()=>page('all');
 
 /* คิวส่งงานออฟไลน์ (IndexedDB) ใช้ชื่อฐานข้อมูลเดิม งานที่ค้างในเครื่องจะส่งต่อได้ */
 const storageKey='pbd-demo:'+new URL('.',location.href).pathname+':'+CONFIG.liffId;
@@ -458,8 +501,8 @@ async function authenticate(){
 function applyProfile(data){
  if(admin&&data.user[2]==='sales')throw Error('หน้านี้สำหรับผู้ตรวจ');
  if(owner&&owner!==data.owner){resetForm();id=crypto.randomUUID();$('#outbox').replaceChildren()}
- if(owner!==data.owner){allRows=null;photoData.clear();reviewErrors=[]}
- owner=data.owner;user=data.user;loadReviews();$('#staff').textContent=user[0];$('#team').textContent=user[4]||'—';$('#who').textContent=user[0]+' · สาขา '+(user[3]||user[1]);
+ if(owner!==data.owner){allRows=null;photoData.clear();reviewErrors=[];kept.clear()}
+ const changed=owner!==data.owner;owner=data.owner;user=data.user;if(changed)loadReviews();$('#staff').textContent=user[0];$('#team').textContent=user[4]||'—';$('#who').textContent=user[0]+' · สาขา '+(user[3]||user[1]);
  f.product.replaceChildren();for(const p of ['',...data.products])f.product.add(new Option(p||'เลือกสินค้า',p));
  $('#app').hidden=false;$('#newBtn').hidden=admin;
  if($('#settings'))$('#settings').hidden=!(admin&&user[2]==='admin');
@@ -487,5 +530,5 @@ f.onsubmit=async e=>{
  }catch(e){showError(e)}
 })();
 const syncAll=()=>{flush();pumpReviews()};
-window.addEventListener('online',syncAll);window.addEventListener('offline',reviewBar);document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncAll()});setInterval(syncAll,30000);
+window.addEventListener('online',syncAll);window.addEventListener('offline',reviewBar);document.addEventListener('visibilitychange',()=>{if(document.hidden){releaseHolds(true);pumpReviews()}else syncAll()});setInterval(syncAll,30000);
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
